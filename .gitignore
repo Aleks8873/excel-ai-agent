@@ -1,0 +1,40 @@
+# Секреты
+.env
+*.env
+!.env.example
+
+# Виртуальное окружение
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Логи и временное
+*.log
+.pytest_cache/
+.mypy_cache/
+snapshot/
+
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Vault — данные пользователя, не коммитим
+vault/memory/
+vault/.obsidian/

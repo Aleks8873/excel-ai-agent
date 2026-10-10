@@ -1,0 +1,40 @@
+# Правила маршрутизации запросов.
+
+routing:
+  # Если запрос содержит эти слова — идём в облако (сложные задачи)
+  cloud_keywords:
+    - "архитектур"
+    - "отрефактор"
+    - "разберись"
+    - "почему не работает"
+    - "спроектируй"
+    - "объясни подробно"
+
+  # Если содержит эти — только локально (приватное)
+  private_keywords:
+    - "пароль"
+    - "secret"
+    - "конфиденциально"
+    - "зарплата"
+    - "клиент:"
+    - "личное"
+
+# Модели по умолчанию
+models:
+  local: "qwen2.5-coder:3b-instruct"
+  cloud: "openrouter/free"
+
+# Что делать, если провайдер недоступен
+fallback: local
+
+# Лимит расходов в день (USD)
+daily_limit_usd: 0.50
+
+# Таблица цен (USD за 1M токенов)
+# Используется, если провайдер не вернул cost сам
+pricing:
+  "deepseek/deepseek-chat":      {input: 0.14,  output: 0.28}
+  "deepseek/deepseek-r1":        {input: 0.55,  output: 2.19}
+  "openai/gpt-4o-mini":          {input: 0.15,  output: 0.60}
+  "anthropic/claude-3.5-sonnet": {input: 3.00,  output: 15.00}
+  "google/gemini-2.0-flash":     {input: 0.10,  output: 0.40}

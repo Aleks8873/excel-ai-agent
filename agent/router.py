@@ -1,0 +1,185 @@
+from pathlib import Path
+from datetime import date
+import yaml
+
+from agent.providers.base import BaseProvider, Message, LLMResponse
+
+
+class Router:
+    """Решает, куда отправить запрос: локально или в облако."""
+
+    def __init__(
+        self,
+        local: BaseProvider,
+        cloud: BaseProvider,
+        config_path: str | Path = "config.yaml",
+    ):
+        self.local = local
+        self.cloud = cloud
+        self.config = self._load_config(config_path)
+
+        # Счётчик расходов
+        self.spent_today_usd = 0.0
+        self.daily_limit_usd = float(self.config.get("daily_limit_usd", 0.50))
+        self._expenses_dir = Path("vault/memory/expenses")
+        self._expenses_dir.mkdir(parents=True, exist_ok=True)
+
+    def _load_config(self, path: str | Path) -> dict:
+        p = Path(path)
+        if not p.exists():
+            raise FileNotFoundError(
+                f"Конфиг {p} не найден. Создай config.yaml в корне проекта."
+            )
+        with p.open("r", encoding="utf-8") as f:
+            return yaml.safe_load(f)
+
+    def _is_private(self, text: str) -> bool:
+        """Проверка на приватность — используется в fallback."""
+        low = text.lower()
+        return any(
+            kw.lower() in low
+            for kw in self.config["routing"].get("private_keywords", [])
+        )
+
+    def _classify(self, text: str) -> str:
+        """Возвращает 'local' или 'cloud' для данного запроса."""
+        if self._is_private(text):
+            return "local"
+
+        low = text.lower()
+        for kw in self.config["routing"].get("cloud_keywords", []):
+            if kw.lower() in low:
+                return "cloud"
+
+        return "local"
+
+    def _get_provider(self, choice: str) -> BaseProvider:
+        return self.local if choice == "local" else self.cloud
+
+    def _get_fallback(self, choice: str) -> BaseProvider:
+        return self.cloud if choice == "local" else self.local
+
+    def _prepare_payload(
+        self,
+        messages: list[Message],
+        choice: str,
+    ) -> list[Message]:
+        """Для облака — только system + последний user.
+        Для локала — system + последние 6 сообщений."""
+        if choice == "cloud":
+            system_msgs = [m for m in messages if m.role == "system"]
+            last_user = next(
+                (m for m in reversed(messages) if m.role == "user"),
+                None,
+            )
+            payload = system_msgs[:]
+            if last_user is not None:
+                payload.append(last_user)
+            return payload
+
+        # Локально: system + последние N не-system сообщений
+        system_msgs = [m for m in messages if m.role == "system"]
+        non_system = [m for m in messages if m.role != "system"]
+        return system_msgs + non_system[-6:]
+    def _calc_cost(
+        self,
+        response: LLMResponse,
+        provider_name: str,
+        model_name: str,
+    ) -> float:
+        """Считает стоимость запроса в USD. Приоритет: cost из ответа провайдера → таблица цен → 0."""
+        # 1. Провайдер сам вернул cost (OpenRouter умеет)
+        if response.cost_usd > 0:
+            return response.cost_usd
+
+        # 2. Считаем по таблице (для Ollama или моделей без cost)
+        pricing = self.config.get("pricing", {}).get(model_name)
+        if not pricing:
+            return 0.0
+
+        input_cost = (response.input_tokens / 1_000_000) * pricing.get("input", 0.0)
+        output_cost = (response.output_tokens / 1_000_000) * pricing.get("output", 0.0)
+        return input_cost + output_cost
+
+    def _log_expense(
+        self,
+        response: LLMResponse,
+        provider_name: str,
+        cost_usd: float,
+    ) -> None:
+        """Пишет строку расхода в vault/memory/expenses/YYYY-MM-DD.md."""
+        today = date.today().isoformat()
+        path = self._expenses_dir / f"{today}.md"
+
+        line = (
+            f"- {provider_name}/{response.model} | "
+            f"{response.input_tokens}↑ {response.output_tokens}↓ | "
+            f"${cost_usd:.6f}\n"
+        )
+
+        # Если файла нет — создаём с заголовком
+        if not path.exists():
+            header = f"# Расходы за {today}\n\n"
+            path.write_text(header, encoding="utf-8")
+
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line)
+
+    def _check_limit(self) -> None:
+        """Бросает RuntimeError, если превышен дневной лимит."""
+        if self.spent_today_usd > self.daily_limit_usd:
+            raise RuntimeError(
+                f"Дневной лимит превышен: "
+                f"${self.spent_today_usd:.4f} > ${self.daily_limit_usd:.4f}. "
+                f"Агент остановлен."
+            )
+        
+    def route_and_chat(
+        self,
+        messages: list[Message],
+    ) -> tuple[str, "object"]:
+        """Определяет провайдера, отправляет запрос, при неудаче — fallback."""
+        last_user = next(
+            (m.content for m in reversed(messages) if m.role == "user"),
+            "",
+        )
+        choice = self._classify(last_user)
+        provider = self._get_provider(choice)
+
+        if not provider.is_available():
+            fallback = self._get_fallback(choice)
+            if not fallback.is_available():
+                raise RuntimeError(
+                    f"Ни {provider.name}, ни {fallback.name} недоступны."
+                )
+            provider = fallback
+            choice = "local" if choice == "cloud" else "cloud"
+
+        payload = self._prepare_payload(messages, choice)
+
+        try:
+            response = provider.chat(payload)
+            cost = self._calc_cost(response, provider.name, response.model)
+            self.spent_today_usd += cost
+            self._log_expense(response, provider.name, cost)
+            self._check_limit()
+            return choice, response
+        except Exception as exc:
+            # Приватный запрос не отправляем в облако как fallback.
+            if choice == "local" and self._is_private(last_user):
+                raise RuntimeError(
+                    f"Локальная модель не справилась ({type(exc).__name__}). "
+                    f"Запрос приватный — в облако не отправляю."
+                ) from exc
+
+            fallback = self._get_fallback(choice)
+            if fallback.is_available():
+                print(
+                    f"[router] {provider.name} упал ({type(exc).__name__}), "
+                    f"переключаюсь на {fallback.name}"
+                )
+                fb_choice = "local" if choice == "cloud" else "cloud"
+                fb_payload = self._prepare_payload(messages, fb_choice)
+                response = fallback.chat(fb_payload)
+                return fb_choice, response
+            raise
