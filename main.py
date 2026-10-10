@@ -25,8 +25,8 @@ def main():
     console.print(f"  local  ({local.name}):   {'[green]OK[/]' if local.is_available() else '[red]нет[/]'}")
     console.print(f"  cloud  ({cloud.name}):  {'[green]OK[/]' if cloud.is_available() else '[red]нет[/]'}")
 
-    router = Router(local, cloud, config_path="config.yaml")
     vault = ObsidianVault(root="vault")
+    router = Router(local, cloud, config_path="config.yaml", vault=vault)
         # Загружаем навыки из vault/skills/
     skills = vault.read_skills()
     if skills:

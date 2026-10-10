@@ -113,10 +113,6 @@ class ObsidianVault:
 
         results = []
         for path, meta, body in self.read_memory_files():
-            # Пропускаем сами сессии, чтобы не искать в текущем диалоге
-            if "sessions" in str(path):
-                continue
-
             body_low = body.lower()
             # Считаем сколько слов запроса встречается
             score = sum(1 for w in words if w in body_low)

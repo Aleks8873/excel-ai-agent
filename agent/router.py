@@ -3,7 +3,7 @@ from datetime import date
 import yaml
 
 from agent.providers.base import BaseProvider, Message, LLMResponse
-
+from agent.vault import ObsidianVault
 
 class Router:
     """Решает, куда отправить запрос: локально или в облако."""
@@ -13,10 +13,12 @@ class Router:
         local: BaseProvider,
         cloud: BaseProvider,
         config_path: str | Path = "config.yaml",
+        vault: ObsidianVault | None = None,
     ):
         self.local = local
         self.cloud = cloud
         self.config = self._load_config(config_path)
+        self.vault = vault
 
         # Счётчик расходов
         self.spent_today_usd = 0.0
@@ -58,7 +60,40 @@ class Router:
 
     def _get_fallback(self, choice: str) -> BaseProvider:
         return self.cloud if choice == "local" else self.local
+ 
+    def _inject_memory(
+        self,
+        messages: list[Message],
+        query: str,
+    ) -> list[Message]:
+        """Ищет релевантное в vault/memory/ и вставляет как system-сообщение."""
+        if not self.vault or not query.strip():
+            return messages
 
+        results = self.vault.search(query, limit=3)
+        if not results:
+            return messages
+
+        # Собираем контекст из найденных кусков
+        snippets = []
+        for path, snippet in results:
+            rel = path.relative_to(self.vault.root) if hasattr(path, "relative_to") else path
+            snippets.append(f"### Из {rel}\n\n{snippet.strip()}")
+
+        context = (
+            "# Контекст из долгосрочной памяти\n\n"
+            "Ниже — фрагменты из прошлых сессий, которые могут быть релевантны.\n"
+            "Используй их, если они относятся к вопросу. Если не относятся — игнорируй.\n\n"
+            + "\n\n---\n\n".join(snippets)
+        )
+
+        memory_msg = Message(role="system", content=context)
+
+        # Вставляем memory_msg после system-сообщений, но перед user
+        system_msgs = [m for m in messages if m.role == "system"]
+        non_system = [m for m in messages if m.role != "system"]
+        return system_msgs + [memory_msg] + non_system
+    
     def _prepare_payload(
         self,
         messages: list[Message],
@@ -156,6 +191,7 @@ class Router:
             choice = "local" if choice == "cloud" else "cloud"
 
         payload = self._prepare_payload(messages, choice)
+        payload = self._inject_memory(payload, last_user)
 
         try:
             response = provider.chat(payload)
