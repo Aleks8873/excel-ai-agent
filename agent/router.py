@@ -191,7 +191,9 @@ class Router:
             choice = "local" if choice == "cloud" else "cloud"
 
         payload = self._prepare_payload(messages, choice)
-        payload = self._inject_memory(payload, last_user)
+        # Память подмешиваем ТОЛЬКО для локала — облако не должно видеть прошлое
+        if choice == "local":
+            payload = self._inject_memory(payload, last_user)
 
         try:
             response = provider.chat(payload)
