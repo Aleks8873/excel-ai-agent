@@ -8,7 +8,7 @@ from agent.providers.base import Message
 from agent.providers.ollama import OllamaProvider
 from agent.providers.openrouter import OpenRouterProvider
 from agent.router import Router
-
+from agent.vault import ObsidianVault
 console = Console()
 
 SYSTEM_PROMPT = (
@@ -26,7 +26,8 @@ def main():
     console.print(f"  cloud  ({cloud.name}):  {'[green]OK[/]' if cloud.is_available() else '[red]нет[/]'}")
 
     router = Router(local, cloud, config_path="config.yaml")
-
+    vault = ObsidianVault(root="vault")
+   
     console.print("\n[bold green]Агент готов. /exit — выход.[/]")
     console.print("[dim]Приватное → локально. Сложное → облако. Остальное → локально.[/]\n")
 
@@ -36,10 +37,28 @@ def main():
         try:
             user_input = Prompt.ask("[bold cyan]Ты[/]")
         except (KeyboardInterrupt, EOFError):
-            console.print("\n[dim]Выход.[/]")
+            console.print("\n[dim]Сохраняю сессию...[/]")
+            try:
+                saved = vault.save_session(history)
+                console.print(f"[dim]Сохранено: {saved}[/]")
+            except Exception as e:
+                console.print(f"[red]Не удалось сохранить: {e}[/]")
+            console.print("[dim]Выход.[/]")
             break
 
         if user_input.strip().lower() in {"/exit", "/quit", "exit", "quit"}:
+            console.print("[dim]Сохраняю сессию...[/]")
+            try:
+                saved = vault.save_session(
+                    history,
+                    metadata={
+                        "spent_usd": round(router.spent_today_usd, 6),
+                        "messages": len(history),
+                    },
+                )
+                console.print(f"[dim]Сохранено: {saved}[/]")
+            except Exception as e:
+                console.print(f"[red]Не удалось сохранить сессию: {e}[/]")
             console.print("[dim]Выход.[/]")
             break
         if user_input.strip().lower() == "/cost":
