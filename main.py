@@ -27,11 +27,28 @@ def main():
 
     router = Router(local, cloud, config_path="config.yaml")
     vault = ObsidianVault(root="vault")
-   
+        # Загружаем навыки из vault/skills/
+    skills = vault.read_skills()
+    if skills:
+        skills_text = "\n\n".join(
+            f"## Навык: {name}\n\n{content}"
+            for name, content in skills.items()
+        )
+        SYSTEM_PROMPT_FULL = (
+            SYSTEM_PROMPT
+            + "\n\n# Твои навыки\n\n"
+            + "Ниже — правила и инструкции, которые ты должен соблюдать:\n\n"
+            + skills_text
+        )
+        console.print(f"[dim]Загружено навыков: {len(skills)} ({', '.join(skills.keys())})[/]")
+    else:
+        SYSTEM_PROMPT_FULL = SYSTEM_PROMPT
+        console.print("[dim]Навыков нет (vault/skills/ пуст)[/]")
+        
     console.print("\n[bold green]Агент готов. /exit — выход.[/]")
     console.print("[dim]Приватное → локально. Сложное → облако. Остальное → локально.[/]\n")
 
-    history: list[Message] = [Message(role="system", content=SYSTEM_PROMPT)]
+    history: list[Message] = [Message(role="system", content=SYSTEM_PROMPT_FULL)]
 
     while True:
         try:
