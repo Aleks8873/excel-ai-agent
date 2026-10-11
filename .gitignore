@@ -38,3 +38,8 @@ Thumbs.db
 # Vault вЂ” РґР°РЅРЅС‹Рµ РїРѕР»СЊР·РѕРІР°С‚РµР»СЏ, РЅРµ РєРѕРјРјРёС‚РёРј
 vault/memory/
 vault/.obsidian/
+# Output (тестовые файлы)
+output/
+
+# Output (тестовые файлы)
+output/

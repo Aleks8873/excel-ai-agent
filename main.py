@@ -12,6 +12,8 @@ from agent.providers.ollama import OllamaProvider
 from agent.providers.openrouter import OpenRouterProvider
 from agent.router import Router
 from agent.vault import ObsidianVault
+from agent.tools import get_default_tools
+from agent.react.loop import ReActLoop
 console = Console()
 
 SYSTEM_PROMPT = (
@@ -34,28 +36,35 @@ def main():
 
     vault = ObsidianVault(root="vault")
     router = Router(local, cloud, config_path="config.yaml", vault=vault)
+    # Инструменты создаются на каждый /agent (зависит от --apply)
         # Загружаем навыки из vault/skills/
-    skills = vault.read_skills()
-    if skills:
-        skills_text = "\n\n".join(
-            f"## Навык: {name}\n\n{content}"
-            for name, content in skills.items()
+    # Загружаем навыки из vault/skills/
+    skills_all = vault.read_skills()
+    if skills_all:
+        # Краткие метаданные — всегда в промпте
+        skills_meta_text = "\n".join(
+            f"- **{s['name']}**: {s['description']}"
+            for s in skills_all.values()
         )
-        SYSTEM_PROMPT_FULL = (
+        SYSTEM_PROMPT_BASE = (
             SYSTEM_PROMPT
-            + "\n\n# Твои навыки\n\n"
-            + "Ниже — правила и инструкции, которые ты должен соблюдать:\n\n"
-            + skills_text
+            + "\n\n# Доступные навыки\n\n"
+            + "У тебя есть следующие навыки. "
+            + "Их подробное содержимое подгружается, когда запрос релевантен.\n\n"
+            + skills_meta_text
         )
-        console.print(f"[dim]Загружено навыков: {len(skills)} ({', '.join(skills.keys())})[/]")
+        console.print(
+            f"[dim]Загружено навыков: {len(skills_all)} "
+            f"({', '.join(skills_all.keys())})[/]"
+        )
     else:
-        SYSTEM_PROMPT_FULL = SYSTEM_PROMPT
+        SYSTEM_PROMPT_BASE = SYSTEM_PROMPT
         console.print("[dim]Навыков нет (vault/skills/ пуст)[/]")
         
     console.print("\n[bold green]Агент готов. /exit — выход.[/]")
     console.print("[dim]Приватное → локально. Сложное → облако. Остальное → локально.[/]\n")
 
-    history: list[Message] = [Message(role="system", content=SYSTEM_PROMPT_FULL)]
+    history: list[Message] = [Message(role="system", content=SYSTEM_PROMPT_BASE)]
 
     while True:
         try:
@@ -96,7 +105,91 @@ def main():
             continue
         if not user_input.strip():
             continue
+        if user_input.strip().lower().startswith("/agent"):
+            raw = user_input.strip()[6:].strip()
 
+            # Флаг --apply разрешает write_file
+            allow_write = False
+            if raw.startswith("--apply"):
+                allow_write = True
+                raw = raw[7:].strip()
+
+            task = raw
+            if not task:
+                console.print(
+                    "[red]Использование: /agent [--apply] <задача>\n"
+                    "  --apply — разрешить запись в output/[/]"
+                )
+                continue
+            if not task:
+                console.print("[red]Использование: /agent <задача>[/]")
+                continue
+
+            # Собираем активные навыки по триггерам из задачи
+            selected = vault.select_skills(task, skills_all)
+            if selected["active"]:
+                active_names = [s["name"] for s in selected["active"]]
+                console.print(f"[dim]Активные навыки: {', '.join(active_names)}[/]")
+                extra_context = "\n\n".join(
+                    f"## Навык: {s['name']}\n\n{s['body']}"
+                    for s in selected["active"]
+                )
+            else:
+                extra_context = ""
+
+            # Создаём tools с учётом --apply
+            from agent.tools import get_default_tools as _get_tools
+            current_tools = _get_tools(allow_write=allow_write)
+
+            # Создаём loop с актуальными навыками
+            react = ReActLoop(
+                provider=local,
+                tools=current_tools,
+                max_steps=8,
+                verbose=True,
+                extra_context=extra_context,
+            )
+
+            if allow_write:
+                console.print("[yellow]Режим записи включён: разрешён write_file в output/[/]")
+
+            console.print(f"\n[bold cyan]ReAct-агент запущен:[/] {task}\n")
+            try:
+                react_result = react.run(task)
+                console.print(f"\n[bold green]Финальный ответ:[/]")
+                console.print(react_result.final_answer)
+                console.print(
+                    f"\n[dim](шагов: {react_result.iterations}, "
+                    f"токенов: {react_result.total_prompt_tokens}↑ "
+                    f"{react_result.total_completion_tokens}↓, "
+                    f"остановка: {react_result.stopped_reason})[/]\n"
+                )
+            except Exception as e:
+                console.print(f"[red]Ошибка ReAct: {type(e).__name__}: {e}[/]\n")
+            continue    
+        # Выбираем активные навыки по триггерам
+        selected = vault.select_skills(user_input, skills_all)
+        active_names = [s["name"] for s in selected["active"]]
+
+        if selected["active"]:
+            console.print(f"[dim]Активные навыки: {', '.join(active_names)}[/]")
+
+        # Собираем system-контекст с активными навыками
+        if selected["active"]:
+            active_text = "\n\n".join(
+                f"## Навык: {s['name']}\n\n{s['body']}"
+                for s in selected["active"]
+            )
+            system_with_skills = (
+                SYSTEM_PROMPT_BASE
+                + "\n\n# Активные навыки (релевантны текущему запросу)\n\n"
+                + active_text
+            )
+        else:
+            system_with_skills = SYSTEM_PROMPT_BASE
+
+        # Обновляем system-сообщение в истории
+        history[0] = Message(role="system", content=system_with_skills)
         history.append(Message(role="user", content=user_input))
 
         with console.status("[dim]Думаю...[/]", spinner="dots"):

@@ -1,0 +1,260 @@
+"""ReAct-цикл: думай → действуй → наблюдай → повторяй."""
+import json
+import sys
+
+from dataclasses import dataclass, field
+
+from agent.providers.base import BaseProvider, Message
+from agent.tools import BaseTool
+from .parser import ReActStep, parse_react
+
+
+REACT_SYSTEM_PROMPT = """Ты — AI-агент, который анализирует VBA-макросы для Excel и помогает с задачами по коду.
+
+Ты работаешь в цикле ReAct: думаешь, вызываешь инструменты, анализируешь результаты.
+
+# Доступные инструменты
+
+__TOOLS__
+
+# Формат ответа — СТРОГО
+
+Когда тебе нужны данные — отвечай так:
+
+Thought: <твои размышления>
+Action: <имя_инструмента>
+Action Input: <JSON с аргументами>
+
+Когда готов финальный ответ — отвечай так:
+
+Thought: <размышления>
+Final Answer: <финальный ответ>
+
+# Правила
+
+1. **Один Action за раз.**
+2. **Action Input — валидный JSON.** Например: {{"path": "test.bas"}}
+3. **Не выдумывай содержимое файлов.** Если нужно посмотреть файл — используй read_file.
+4. **Не пиши Final Answer, пока не собрал достаточно данных.**
+5. **Когда нашёл ошибки — дай Final Answer** со списком проблем и решением.
+6. **Если инструмент вернул ошибку — попробуй другой подход.**
+7. **Не повторяй один и тот же Action** с теми же аргументами.
+8. **Один Action за раз. НЕ пиши Final Answer в том же ответе, где есть Action.**
+9. **Сначала собери данные через Action, потом — Final Answer.**
+10. **НЕ выдумывай. Если нужно сохранить файл — вызови write_file.**
+11. **Если ты не вызвал write_file — файл НЕ сохранён. Не пиши «сохранено» без вызова.**
+15. **После успешного write_file — СРАЗУ дай Final Answer. НЕ вызывай write_file повторно.**
+16. **Если инструмент вернул "Записано: ..." — это успех. Дальше — только Final Answer.**
+
+# Пример с записью файла
+
+User: Прочитай a.bas, исправь ошибки, сохрани в output/a_fixed.bas
+
+Thought: Читаю файл.
+Action: read_file
+Action Input: {"path": "a.bas"}
+
+Observation: <содержимое>
+
+Thought: Вижу ошибку Dim i As Integer. Исправляю и сохраняю.
+Action: write_file
+Action Input: {"path": "output/a_fixed.bas", "content": "Sub Test()..."}
+
+Observation: Записано: /path/output/a_fixed.bas
+
+Thought: Файл сохранён.
+Final Answer: Исправленный код сохранён в output/a_fixed.bas.
+# Про запись файлов
+
+Если у тебя есть инструмент write_file — ты можешь сохранять исправленный код
+в файл. Правила:
+
+- Пиши ТОЛЬКО в output/ (путь относительный).
+- Не пиши без причины — сначала дай Final Answer с кодом.
+- Если пользователь просит "сохрани в файл" — используй write_file.
+- Имя файла: **если пользователь указал имя в задаче — используй ЕГО**. Если не указал — оригинальное имя + `_fixed`.
+- После записи — обязательно подтверди путь в Final Answer.
+"""
+
+
+@dataclass
+class ReActResult:
+    """Результат ReAct-цикла."""
+    final_answer: str = ""
+    steps: list[ReActStep] = field(default_factory=list)
+    stopped_reason: str = ""  # "final_answer" | "max_steps" | "error" | "empty"
+    iterations: int = 0
+    total_prompt_tokens: int = 0
+    total_completion_tokens: int = 0
+
+
+class ReActLoop:
+    """ReAct-цикл."""
+
+    def __init__(
+        self,
+        provider: BaseProvider,
+        tools: dict[str, BaseTool],
+        max_steps: int = 8,
+        verbose: bool = True,
+        extra_context: str = "",
+        on_step: callable = None,
+    ):
+        self.provider = provider
+        self.tools = tools
+        self.max_steps = max_steps
+        self.verbose = verbose
+        self.extra_context = extra_context
+        self.on_step = on_step  # колбэк: fn(event_type: str, data: dict)
+
+    def _tools_description(self) -> str:
+        lines = []
+        for name, tool in self.tools.items():
+            lines.append(f"- **{name}**: {tool.description}")
+        return "\n".join(lines)
+
+    def _build_system_prompt(self) -> str:
+        base = REACT_SYSTEM_PROMPT.replace("__TOOLS__", self._tools_description())
+        if self.extra_context:
+            base += (
+                "\n\n# Дополнительный контекст (навыки, релевантные задаче)\n\n"
+                + self.extra_context
+            )
+        return base
+    
+    def _log(self, *args):
+        if self.verbose:
+            print(*args)
+    def _emit(self, event_type: str, data: dict):
+        """Уведомляет колбэк о событии (для SSE/WebSocket)."""
+        if self.on_step is not None:
+            try:
+                self.on_step(event_type, data)
+            except Exception:
+                pass
+    def _call_tool(self, step: ReActStep) -> str:
+        """Вызывает инструмент по Action. Возвращает Observation-строку."""
+        if step.action not in self.tools:
+            return (
+                f"Ошибка: инструмент '{step.action}' не существует. "
+                f"Доступные: {', '.join(self.tools.keys())}"
+            )
+
+        tool = self.tools[step.action]
+        try:
+            result = tool.run(**step.action_input)
+        except TypeError as e:
+            return f"Ошибка: неправильные аргументы для '{step.action}': {e}"
+        except Exception as e:
+            return f"Ошибка при вызове '{step.action}': {type(e).__name__}: {e}"
+
+        if result.ok:
+            return result.content
+        return f"Ошибка инструмента: {result.error}"
+
+    def run(self, task: str) -> ReActResult:
+        """Запускает ReAct-цикл на задаче."""
+        result = ReActResult()
+        messages: list[Message] = [
+            Message(role="system", content=self._build_system_prompt()),
+            Message(role="user", content=task),
+        ]
+
+        self._log("=" * 60)
+        self._log(f"REACT TASK: {task}")
+        self._log("=" * 60)
+
+        for i in range(1, self.max_steps + 1):
+            result.iterations = i
+            last_actions: list[str] = []
+            self._log(f"\n--- Шаг {i}/{self.max_steps} ---")
+
+            def on_token(chunk: str):
+                if self.verbose:
+                    sys.stdout.write(chunk)
+                    sys.stdout.flush()
+
+            try:
+                response = self.provider.chat(messages, on_token=on_token)
+                if self.verbose:
+                    sys.stdout.write("\n")
+                    sys.stdout.flush()
+            except Exception as e:
+                result.stopped_reason = "error"
+                result.final_answer = f"Ошибка провайдера: {type(e).__name__}: {e}"
+                self._log(f"[ERROR] {result.final_answer}")
+                return result
+
+            result.total_prompt_tokens += response.input_tokens
+            result.total_completion_tokens += response.output_tokens
+
+            raw = response.content
+            self._log("MODEL RAW:")
+            self._log(raw[:1000] + ("..." if len(raw) > 1000 else ""))
+
+            step = parse_react(raw)
+            result.steps.append(step)
+
+            self._emit("step", {
+                "iteration": i,
+                "thought": step.thought,
+                "action": step.action,
+                "action_input": step.action_input,
+            })
+
+            if step.is_final:
+                result.final_answer = step.final_answer or ""
+                result.stopped_reason = "final_answer"
+                self._log(f"[FINAL] {result.final_answer[:500]}")
+                self._emit("final", {"answer": result.final_answer})
+                return result
+
+            if step.is_action:
+                # Защита от зацикливания: одинаковый action + input → стоп
+                action_key = f"{step.action}|{json.dumps(step.action_input, sort_keys=True, ensure_ascii=False)}"
+                if last_actions.count(action_key) >= 2:
+                    result.stopped_reason = "loop_detected"
+                    result.final_answer = (
+                        f"Обнаружено зацикливание: {step.action} "
+                        f"вызывается с теми же аргументами повторно. Остановлено."
+                    )
+                    self._log(f"[LOOP] {result.final_answer}")
+                    self._emit("final", {"answer": result.final_answer})
+                    return result
+                last_actions.append(action_key)
+
+                self._log(f"[ACTION] {step.action} | input={step.action_input}")
+                observation = self._call_tool(step)
+                self._log(f"[OBSERVATION] {observation[:500]}")
+
+                self._emit("observation", {
+                    "tool": step.action,
+                    "input": step.action_input,
+                    "output": observation,
+                })
+
+                messages.append(Message(role="assistant", content=raw))
+                messages.append(Message(
+                    role="user",
+                    content=f"Observation: {observation}",
+                ))
+                continue
+
+            # Модель не дала ни Action, ни Final Answer — просим уточнить
+            self._log("[WARN] Не распознан формат. Прошу уточнить.")
+            messages.append(Message(role="assistant", content=raw))
+            messages.append(Message(
+                role="user",
+                content=(
+                    "Твой ответ не соответствует формату. Используй "
+                    "Thought + Action + Action Input, или Thought + Final Answer."
+                ),
+            ))
+
+        result.stopped_reason = "max_steps"
+        result.final_answer = (
+            f"Достигнут лимит шагов ({self.max_steps}). "
+            f"Агент не смог завершить задачу."
+        )
+        self._log(f"[STOP] {result.final_answer}")
+        return result

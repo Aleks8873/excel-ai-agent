@@ -213,7 +213,7 @@ class Router:
             fallback = self._get_fallback(choice)
             if fallback.is_available():
                 print(
-                    f"[router] {provider.name} упал ({type(exc).__name__}), "
+                    f"[router] {provider.name} упал ({type(exc).__name__}: {exc}), "
                     f"переключаюсь на {fallback.name}"
                 )
                 fb_choice = "local" if choice == "cloud" else "cloud"

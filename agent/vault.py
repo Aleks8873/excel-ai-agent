@@ -86,18 +86,68 @@ class ObsidianVault:
 
     # ---------- Навыки ----------
 
-    def read_skills(self) -> dict[str, str]:
-        """Читает vault/skills/*.md. Возвращает {имя_файла: содержимое}."""
+    def read_skills(self) -> dict[str, dict]:
+        """Читает vault/skills/*.md.
+
+        Возвращает: {
+            имя: {
+                'name': str,
+                'description': str,
+                'triggers': list[str],
+                'body': str,
+            }
+        }
+        """
         skills = {}
         if not self.skills_dir.exists():
             return skills
         for path in self.skills_dir.glob("*.md"):
             try:
                 post = frontmatter.load(path)
-                skills[path.stem] = post.content
+                meta = post.metadata or {}
+                skills[path.stem] = {
+                    "name": meta.get("name", path.stem),
+                    "description": meta.get("description", ""),
+                    "triggers": [t.lower() for t in meta.get("triggers", [])],
+                    "body": post.content,
+                }
             except Exception:
                 continue
         return skills
+
+    def select_skills(self, query: str, all_skills: dict) -> dict:
+        """Выбирает навыки, релевантные запросу.
+
+        Возвращает: {'meta': [...], 'active': [...]}
+        - meta: краткие метаданные всех навыков (всегда)
+        - active: полные тела тех, чьи triggers сработали
+        """
+        query_low = query.lower()
+
+        # Метаданные — все навыки
+        meta = [
+            {
+                "id": skill_id,
+                "name": s["name"],
+                "description": s["description"],
+            }
+            for skill_id, s in all_skills.items()
+        ]
+
+        # Активные — те, у которых trigger есть в запросе
+        active = []
+        for skill_id, s in all_skills.items():
+            triggers = s.get("triggers", [])
+            if not triggers:
+                continue  # без триггеров — не активируется автоматически
+            if any(t in query_low for t in triggers):
+                active.append({
+                    "id": skill_id,
+                    "name": s["name"],
+                    "body": s["body"],
+                })
+
+        return {"meta": meta, "active": active}
 
     # ---------- Поиск (RAG-lite) ----------
 

@@ -196,3 +196,50 @@ class GitLogTool(BaseTool):
                 error=f"git вернул {r.returncode}: {r.stderr.strip()}",
             )
         return ToolResult(ok=True, content=r.stdout.strip() or "(нет коммитов)")
+class WriteFileTool(BaseTool):
+    """Записывает текст в файл.
+
+    Безопасность: пишет ТОЛЬКО внутри safe_dir.
+    """
+
+    name = "write_file"
+    description = (
+        "Записать текст в файл. Аргументы: "
+        "path (относительный путь внутри output/), content (строка)."
+    )
+
+    def __init__(self, safe_dir: str = "output"):
+        self.safe_dir = Path(safe_dir).resolve()
+        self.safe_dir.mkdir(parents=True, exist_ok=True)
+
+    def run(self, path: str = "", content: str = "", **_) -> ToolResult:
+        if not path:
+            return ToolResult(ok=False, content="", error="path не задан")
+        if not content:
+            return ToolResult(ok=False, content="", error="content пуст")
+
+        # Убираем префикс output/ или output\ если модель его добавила
+        if path.lower().startswith("output/") or path.lower().startswith("output\\"):
+            path = path[7:].lstrip("/\\")
+
+        # Безопасность: только внутри safe_dir
+        target = (self.safe_dir / path).resolve()
+        if not str(target).startswith(str(self.safe_dir)):
+            return ToolResult(
+                ok=False,
+                content="",
+                error=f"Запись разрешена только внутри {self.safe_dir}",
+            )
+
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="", error=f"Ошибка записи: {type(e).__name__}: {e}"
+            )
+
+        return ToolResult(
+            ok=True,
+            content=f"Записано: {target}\nРазмер: {len(content)} символов",
+        )    

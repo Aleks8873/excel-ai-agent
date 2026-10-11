@@ -1,5 +1,7 @@
+import json
 import time
 import httpx
+from typing import Callable
 from .base import BaseProvider, Message, LLMResponse
 
 
@@ -28,28 +30,73 @@ class OllamaProvider(BaseProvider):
         except Exception:
             return False
 
-    def chat(self, messages: list[Message]) -> LLMResponse:
+    def chat(
+        self,
+        messages: list[Message],
+        on_token: Callable[[str], None] | None = None,
+    ) -> LLMResponse:
+        """Отправляет запрос через стриминг.
+
+        on_token(chunk: str) — опциональный колбэк: вызывается на каждый чанк.
+        """
         payload = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "stream": False,
+            "stream": True,
             "keep_alive": self.keep_alive,
         }
 
         t0 = time.time()
-        with httpx.Client(timeout=self.timeout, trust_env=False) as client:
-            resp = client.post(f"{self.base_url}/api/chat", json=payload)
-            resp.raise_for_status()
-            data = resp.json()
+        chunks: list[str] = []
+        input_tokens = 0
+        output_tokens = 0
+        model_name = self.model
+
+        # Таймаут: connect/pool — быстро; read — большой, но не сработает
+        # на потоке, потому что httpx читает чанки и обновляет read-таймер.
+        timeout = httpx.Timeout(
+            connect=10.0,
+            read=self.timeout,
+            write=30.0,
+            pool=10.0,
+        )
+
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            with client.stream("POST", f"{self.base_url}/api/chat", json=payload) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+
+                    msg = data.get("message", {})
+                    chunk = msg.get("content", "")
+                    if chunk:
+                        chunks.append(chunk)
+                        if on_token is not None:
+                            try:
+                                on_token(chunk)
+                            except Exception:
+                                pass
+
+                    if data.get("done"):
+                        input_tokens = data.get("prompt_eval_count", 0)
+                        output_tokens = data.get("eval_count", 0)
+                        model_name = data.get("model", self.model)
+                        break
+
         elapsed = time.time() - t0
+        content = "".join(chunks)
 
         return LLMResponse(
-            content=data["message"]["content"],
-            model=data.get("model", self.model),
+            content=content,
+            model=model_name,
             provider=self.name,
             elapsed=elapsed,
-            input_tokens=data.get("prompt_eval_count", 0),
-            output_tokens=data.get("eval_count", 0),
-            cost_usd=0.0,   # локально бесплатно
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=0.0,
         )
-        
