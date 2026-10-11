@@ -43,3 +43,6 @@ output/
 
 # Output (тестовые файлы)
 output/
+
+# Боевые макросы
+task*.bas
