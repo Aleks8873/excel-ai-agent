@@ -54,3 +54,5 @@ list_models.py
 # Диагностика
 check_*.py
 list_models.py
+
+test_regex.py
