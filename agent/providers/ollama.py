@@ -8,14 +8,17 @@ class OllamaProvider(BaseProvider):
 
     name = "ollama"
 
-    def __init__(self, base_url="http://127.0.0.1:11434",
-             model="qwen2.5-coder:3b-instruct",
-             timeout=180.0
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:11434",
+        model: str = "qwen2.5-coder:3b-instruct",
+        timeout: float = 180.0,
+        keep_alive: str = "30m",
     ):
-    
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.keep_alive = keep_alive
 
     def is_available(self) -> bool:
         try:
@@ -30,7 +33,7 @@ class OllamaProvider(BaseProvider):
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": False,
-            "keep_alive": "30m",
+            "keep_alive": self.keep_alive,
         }
 
         t0 = time.time()

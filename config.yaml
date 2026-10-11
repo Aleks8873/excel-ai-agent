@@ -19,10 +19,10 @@ routing:
     - "клиент:"
     - "личное"
 
-# Модели по умолчанию
-models:
-  local: "qwen2.5-coder:3b-instruct"
-  cloud: "openrouter/free"
+# Модели теперь читаются из .env (LOCAL_MODEL, CLOUD_MODEL)
+#models:
+#  local: "qwen2.5-coder:3b-instruct"
+#  cloud: "openrouter/free"
 
 # Что делать, если провайдер недоступен
 fallback: local

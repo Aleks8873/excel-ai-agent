@@ -1,5 +1,8 @@
+import os
+from pathlib import Path
 from dotenv import load_dotenv
-load_dotenv()
+
+load_dotenv(dotenv_path=Path(__file__).parent / ".env")
 
 from rich.console import Console
 from rich.prompt import Prompt
@@ -18,8 +21,12 @@ SYSTEM_PROMPT = (
 
 
 def main():
-    local = OllamaProvider(model="qwen2.5-coder:3b-instruct")
-    cloud = OpenRouterProvider(model="openrouter/free")
+    local_model = os.getenv("LOCAL_MODEL", "qwen2.5-coder:3b-instruct")
+    local_timeout = float(os.getenv("OLLAMA_TIMEOUT", "180"))
+    cloud_model = os.getenv("CLOUD_MODEL", "openrouter/free")
+
+    local = OllamaProvider(model=local_model, timeout=local_timeout)
+    cloud = OpenRouterProvider(model=cloud_model)
 
     console.print("[dim]Проверяю провайдеров...[/]")
     console.print(f"  local  ({local.name}):   {'[green]OK[/]' if local.is_available() else '[red]нет[/]'}")
