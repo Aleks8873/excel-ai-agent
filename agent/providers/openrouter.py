@@ -1,3 +1,4 @@
+import json
 import os
 import time
 import httpx
@@ -45,40 +46,85 @@ class OpenRouterProvider(BaseProvider):
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            # OpenRouter просит указывать источник — необязательно, но вежливо
             "HTTP-Referer": "http://localhost",
             "X-Title": "Local Agent",
         }
         payload = {
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "stream": True,
         }
 
         t0 = time.time()
-        with httpx.Client(timeout=self.timeout, trust_env=False) as client:
-            resp = client.post(
+        chunks: list[str] = []
+        input_tokens = 0
+        output_tokens = 0
+        cost_usd = 0.0
+        model_name = self.model
+
+        timeout = httpx.Timeout(
+            connect=15.0,
+            read=self.timeout,
+            write=30.0,
+            pool=10.0,
+        )
+
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            with client.stream(
+                "POST",
                 f"{self.base_url}/chat/completions",
                 headers=headers,
                 json=payload,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-        elapsed = time.time() - t0
+            ) as resp:
+                resp.raise_for_status()
+                for line in resp.iter_lines():
+                    if not line:
+                        continue
+                    if line.startswith(":"):
+                        continue
+                    if line.startswith("data: "):
+                        line = line[6:]
+                    if line.strip() == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
 
-        usage = data.get("usage", {}) or {}
-        content = data["choices"][0]["message"]["content"]
-        if on_token is not None and content:
-            try:
-                on_token(content)
-            except Exception:
-                pass
+                    # model name (приходит в каждом чанке)
+                    if data.get("model"):
+                        model_name = data["model"]
+
+                    # usage (приходит в последнем чанке)
+                    usage = data.get("usage") or {}
+                    if usage:
+                        input_tokens = usage.get("prompt_tokens", input_tokens)
+                        output_tokens = usage.get("completion_tokens", output_tokens)
+                        cost_usd = float(usage.get("cost", cost_usd) or 0.0)
+
+                    # delta.content
+                    choices = data.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    chunk = delta.get("content", "")
+                    if chunk:
+                        chunks.append(chunk)
+                        if on_token is not None:
+                            try:
+                                on_token(chunk)
+                            except Exception:
+                                pass
+
+        elapsed = time.time() - t0
+        content = "".join(chunks)
 
         return LLMResponse(
             content=content,
-            model=data.get("model", self.model),
+            model=model_name,
             provider=self.name,
             elapsed=elapsed,
-            input_tokens=usage.get("prompt_tokens", 0),
-            output_tokens=usage.get("completion_tokens", 0),
-            cost_usd=float(usage.get("cost", 0.0) or 0.0),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=cost_usd,
         )

@@ -172,10 +172,22 @@ def main():
                 react_result = react.run(task)
                 console.print(f"\n[bold green]Финальный ответ:[/]")
                 console.print(react_result.final_answer)
+                cost_str = (
+                    f"${react_result.total_cost_usd:.4f}"
+                    if react_result.total_cost_usd > 0
+                    else "$0"
+                )
+                model_str = (
+                    f"{react_result.provider}/{react_result.model}"
+                    if react_result.model
+                    else "?"
+                )
                 console.print(
                     f"\n[dim](шагов: {react_result.iterations}, "
+                    f"модель: {model_str}, "
                     f"токенов: {react_result.total_prompt_tokens}↑ "
                     f"{react_result.total_completion_tokens}↓, "
+                    f"стоимость: {cost_str}, "
                     f"остановка: {react_result.stopped_reason})[/]\n"
                 )
             except Exception as e:
