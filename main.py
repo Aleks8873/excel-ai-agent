@@ -40,8 +40,11 @@ def main():
     cloud_nvidia = OpenRouterProvider(
         model=os.getenv("CLOUD_MODEL_NVIDIA", "nvidia/nemotron-3-super-120b-a12b:free")
     )
-    cloud_gemma = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_GEMMA", "google/gemma-4-31b-it:free")
+    cloud_deepseek = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_DEEPSEEK", "deepseek/deepseek-v4.1-flash")
+    )
+    cloud_opus = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_OPUS", "anthropic/claude-opus-5")
     )
 
     # Дефолтное облако — то же, что CLOUD_MODEL, используется роутером для обычного чата
@@ -133,21 +136,22 @@ def main():
                 if raw.startswith("--apply"):
                     allow_write = True
                     raw = raw[7:].strip()
+                    raw = raw[16:].strip()
+                elif raw.startswith("--cloud-deepseek"):
+                    cloud_variant = "deepseek"
+                    raw = raw[16:].strip()
                 elif raw.startswith("--cloud-good"):
                     cloud_variant = "good"
+                    raw = raw[12:].strip()
+                elif raw.startswith("--cloud-opus"):
+                    cloud_variant = "opus"
                     raw = raw[12:].strip()
                 elif raw.startswith("--cloud-big"):
                     cloud_variant = "big"
                     raw = raw[11:].strip()
-                elif raw.startswith("--cloud-nvidia"):
-                    cloud_variant = "nvidia"
-                    raw = raw[14:].strip()
-                elif raw.startswith("--cloud-gemma"):
-                    cloud_variant = "gemma"
-                    raw = raw[13:].strip()
                 elif raw.startswith("--cloud"):
                     cloud_variant = "default"
-                    raw = raw[7:].strip()
+                    raw = raw[7:].strip()              
                 else:
                     break
 
@@ -156,13 +160,13 @@ def main():
             task = raw
             if not task:
                 console.print(
-                    "[red]Использование: /agent [--apply] [--cloud[-good|-big|-nvidia|-gemma]] <задача>\n"
-                    "  --apply         — разрешить запись в output/\n"
-                    "  --cloud         — дефолтная облачная модель\n"
-                    "  --cloud-good    — Claude Haiku 5.5 (дёшево + качество)\n"
-                    "  --cloud-big     — Grok 4.20 (2M контекст)\n"
-                    "  --cloud-nvidia  — Nemotron 120B free\n"
-                    "  --cloud-gemma   — Gemma 4 31B free\n"
+                    "[red]Использование: /agent [--apply] [--cloud[-good|-deepseek|-opus|-big]] <задача>\n"
+                    "  --apply           — разрешить запись в output/\n"
+                    "  --cloud           — apodex-1.1-mini:free (бесплатно)\n"
+                    "  --cloud-good      — Claude Haiku 5.5 (~1.9 ₽)\n"
+                    "  --cloud-deepseek  — DeepSeek V4.1 Flash (~1.6 ₽)\n"
+                    "  --cloud-big       — Grok 4.20, 2M контекст (~1.7 ₽)\n"
+                    "  --cloud-opus      — Claude Opus 5, максимум качества (~53 ₽)\n"
                     "  (без флагов — локальная модель)[/]"
                 )
                 continue
@@ -190,15 +194,15 @@ def main():
             if cloud_variant == "good":
                 react_provider = cloud_good
                 provider_label = f"облако ({cloud_good.model})"
+            elif cloud_variant == "deepseek":
+                react_provider = cloud_deepseek
+                provider_label = f"облако ({cloud_deepseek.model})"
+            elif cloud_variant == "opus":
+                react_provider = cloud_opus
+                provider_label = f"облако ({cloud_opus.model})"
             elif cloud_variant == "big":
                 react_provider = cloud_big
                 provider_label = f"облако ({cloud_big.model})"
-            elif cloud_variant == "nvidia":
-                react_provider = cloud_nvidia
-                provider_label = f"облако ({cloud_nvidia.model})"
-            elif cloud_variant == "gemma":
-                react_provider = cloud_gemma
-                provider_label = f"облако ({cloud_gemma.model})"
             elif cloud_variant == "default":
                 react_provider = cloud_default
                 provider_label = f"облако ({cloud_default.model})"
@@ -240,6 +244,7 @@ def main():
                     f"токенов: {react_result.total_prompt_tokens}↑ "
                     f"{react_result.total_completion_tokens}↓, "
                     f"стоимость: {cost_str}, "
+                    f"время: {react_result.elapsed_total:.1f}s, "
                     f"остановка: {react_result.stopped_reason})[/]\n"
                 )
             except Exception as e:

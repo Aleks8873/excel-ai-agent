@@ -212,11 +212,16 @@ class WriteFileTool(BaseTool):
         self.safe_dir = Path(safe_dir).resolve()
         self.safe_dir.mkdir(parents=True, exist_ok=True)
 
-    def run(self, path: str = "", content: str = "", **_) -> ToolResult:
-        if not path:
-            return ToolResult(ok=False, content="", error="path не задан")
-        if not content:
-            return ToolResult(ok=False, content="", error="content пуст")
+    def run(self, path: str = "", content: str = "", **_kwargs) -> ToolResult:
+        # Fallback для больших JSON: _raw_content от парсера
+        raw_content = _kwargs.get("_raw_content")
+        if raw_content and not content:
+            import re as _re
+            m = _re.search(
+                r'"content"\s*:\s*"(.+?)"\s*\}?\s*$',
+                raw_content,
+                _re.DOTALL,
+            )
 
         # Убираем префикс output/ или output\ если модель его добавила
         if path.lower().startswith("output/") or path.lower().startswith("output\\"):

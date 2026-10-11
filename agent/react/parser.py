@@ -156,7 +156,23 @@ def _parse_action_input(raw: str) -> dict:
                 return _clean_keys(parsed)
         except json.JSONDecodeError:
             pass
+        # Попытка: заменить \' на ' (Python json этого не принимает)
+    if "\\'" in raw:
+        fixed = raw.replace("\\'", "'")
+        try:
+            parsed = json.loads(fixed)
+            if isinstance(parsed, dict):
+                return _clean_keys(parsed)
+        except json.JSONDecodeError:
+            pass
 
+    # Попытка: если content огромный — обрезать и вернуть как _raw с path
+    if len(raw) > 5000:
+        # Пытаемся вытащить path через regex
+        import re as _re
+        m = _re.search(r'"path"\s*:\s*"([^"]+)"', raw)
+        if m:
+            return {"path": m.group(1), "_raw_content": raw}
     # Совсем не получилось
     return {"_raw": raw}
 

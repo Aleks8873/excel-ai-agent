@@ -1,6 +1,7 @@
 """ReAct-цикл: думай → действуй → наблюдай → повторяй."""
 import json
 import sys
+import time
 
 from dataclasses import dataclass, field
 
@@ -89,6 +90,7 @@ class ReActResult:
     total_cost_usd: float = 0.0
     provider: str = ""
     model: str = ""
+    elapsed_total: float = 0.0
 
 
 class ReActLoop:
@@ -157,6 +159,8 @@ class ReActLoop:
 
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
+        t_start = time.time()
+
         result = ReActResult()
         messages: list[Message] = [
             Message(role="system", content=self._build_system_prompt()),
@@ -186,6 +190,7 @@ class ReActLoop:
                 result.stopped_reason = "error"
                 result.final_answer = f"Ошибка провайдера: {type(e).__name__}: {e}"
                 self._log(f"[ERROR] {result.final_answer}")
+                result.elapsed_total = time.time() - t_start
                 return result
 
             result.total_prompt_tokens += response.input_tokens
@@ -213,8 +218,21 @@ class ReActLoop:
                 result.stopped_reason = "final_answer"
                 self._log(f"[FINAL] {result.final_answer[:500]}")
                 self._emit("final", {"answer": result.final_answer})
+                result.elapsed_total = time.time() - t_start
                 return result
-
+            if step.is_action:
+                # Дополнительная защита: если write_file 3 раза подряд — стоп
+                if step.action == "write_file" and len(last_actions) >= 2:
+                    last_two = [a.split("|")[0] for a in last_actions[-2:]]
+                    if all(a == "write_file" for a in last_two):
+                        result.stopped_reason = "write_file_loop"
+                        result.final_answer = (
+                            f"Зацикливание write_file: 3 попытки подряд. Остановлено."
+                        )
+                        self._log(f"[LOOP] {result.final_answer}")
+                        self._emit("final", {"answer": result.final_answer})
+                        result.elapsed_total = time.time() - t_start
+                        return result
             if step.is_action:
                 # Защита от зацикливания: одинаковый action + input → стоп
                 action_key = f"{step.action}|{json.dumps(step.action_input, sort_keys=True, ensure_ascii=False)}"
@@ -226,6 +244,7 @@ class ReActLoop:
                     )
                     self._log(f"[LOOP] {result.final_answer}")
                     self._emit("final", {"answer": result.final_answer})
+                    result.elapsed_total = time.time() - t_start
                     return result
                 last_actions.append(action_key)
 
@@ -263,4 +282,5 @@ class ReActLoop:
             f"Агент не смог завершить задачу."
         )
         self._log(f"[STOP] {result.final_answer}")
+        result.elapsed_total = time.time() - t_start
         return result
