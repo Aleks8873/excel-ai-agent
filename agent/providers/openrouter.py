@@ -34,7 +34,11 @@ class OpenRouterProvider(BaseProvider):
             print(f"[openrouter] is_available упал: {type(e).__name__}: {e}")
             return False
 
-    def chat(self, messages: list[Message]) -> LLMResponse:
+    def chat(
+        self,
+        messages: list[Message],
+        on_token=None,
+    ) -> LLMResponse:
         if not self.api_key:
             raise RuntimeError("OPENROUTER_API_KEY не задан")
 
@@ -62,8 +66,15 @@ class OpenRouterProvider(BaseProvider):
         elapsed = time.time() - t0
 
         usage = data.get("usage", {}) or {}
+        content = data["choices"][0]["message"]["content"]
+        if on_token is not None and content:
+            try:
+                on_token(content)
+            except Exception:
+                pass
+
         return LLMResponse(
-            content=data["choices"][0]["message"]["content"],
+            content=content,
             model=data.get("model", self.model),
             provider=self.name,
             elapsed=elapsed,

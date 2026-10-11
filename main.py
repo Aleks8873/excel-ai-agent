@@ -108,17 +108,26 @@ def main():
         if user_input.strip().lower().startswith("/agent"):
             raw = user_input.strip()[6:].strip()
 
-            # Флаг --apply разрешает write_file
+            # Разбираем флаги в любом порядке
             allow_write = False
-            if raw.startswith("--apply"):
-                allow_write = True
-                raw = raw[7:].strip()
+            use_cloud = False
+
+            while True:
+                if raw.startswith("--apply"):
+                    allow_write = True
+                    raw = raw[7:].strip()
+                elif raw.startswith("--cloud"):
+                    use_cloud = True
+                    raw = raw[7:].strip()
+                else:
+                    break
 
             task = raw
             if not task:
                 console.print(
-                    "[red]Использование: /agent [--apply] <задача>\n"
-                    "  --apply — разрешить запись в output/[/]"
+                    "[red]Использование: /agent [--apply] [--cloud] <задача>\n"
+                    "  --apply — разрешить запись в output/\n"
+                    "  --cloud — использовать облачную модель для ReAct[/]"
                 )
                 continue
             if not task:
@@ -141,9 +150,13 @@ def main():
             from agent.tools import get_default_tools as _get_tools
             current_tools = _get_tools(allow_write=allow_write)
 
+            # Выбираем провайдера: local (3B/7B) или cloud
+            react_provider = cloud if use_cloud else local
+            provider_label = "облако" if use_cloud else "локально"
+
             # Создаём loop с актуальными навыками
             react = ReActLoop(
-                provider=local,
+                provider=react_provider,
                 tools=current_tools,
                 max_steps=8,
                 verbose=True,
@@ -152,6 +165,7 @@ def main():
 
             if allow_write:
                 console.print("[yellow]Режим записи включён: разрешён write_file в output/[/]")
+            console.print(f"[dim]Провайдер ReAct: {provider_label}[/]")
 
             console.print(f"\n[bold cyan]ReAct-агент запущен:[/] {task}\n")
             try:
