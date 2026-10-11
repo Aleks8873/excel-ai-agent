@@ -46,3 +46,11 @@ output/
 
 # Боевые макросы
 task*.bas
+
+# Диагностика
+check_*.py
+list_models.py
+
+# Диагностика
+check_*.py
+list_models.py

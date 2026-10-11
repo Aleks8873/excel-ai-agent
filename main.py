@@ -28,7 +28,24 @@ def main():
     cloud_model = os.getenv("CLOUD_MODEL", "openrouter/free")
 
     local = OllamaProvider(model=local_model, timeout=local_timeout)
-    cloud = OpenRouterProvider(model=cloud_model)
+    cloud_default = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL", "apodex/apodex-1.1-mini:free")
+    )
+    cloud_good = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_GOOD", "anthropic/claude-haiku-5.5")
+    )
+    cloud_big = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_BIG", "x-ai/grok-4.20")
+    )
+    cloud_nvidia = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_NVIDIA", "nvidia/nemotron-3-super-120b-a12b:free")
+    )
+    cloud_gemma = OpenRouterProvider(
+        model=os.getenv("CLOUD_MODEL_GEMMA", "google/gemma-4-31b-it:free")
+    )
+
+    # Дефолтное облако — то же, что CLOUD_MODEL, используется роутером для обычного чата
+    cloud = cloud_default
 
     console.print("[dim]Проверяю провайдеров...[/]")
     console.print(f"  local  ({local.name}):   {'[green]OK[/]' if local.is_available() else '[red]нет[/]'}")
@@ -110,24 +127,43 @@ def main():
 
             # Разбираем флаги в любом порядке
             allow_write = False
-            use_cloud = False
+            cloud_variant = None  # None = локально; "default" | "good" | "big" | "nvidia" | "gemma"
 
             while True:
                 if raw.startswith("--apply"):
                     allow_write = True
                     raw = raw[7:].strip()
+                elif raw.startswith("--cloud-good"):
+                    cloud_variant = "good"
+                    raw = raw[12:].strip()
+                elif raw.startswith("--cloud-big"):
+                    cloud_variant = "big"
+                    raw = raw[11:].strip()
+                elif raw.startswith("--cloud-nvidia"):
+                    cloud_variant = "nvidia"
+                    raw = raw[14:].strip()
+                elif raw.startswith("--cloud-gemma"):
+                    cloud_variant = "gemma"
+                    raw = raw[13:].strip()
                 elif raw.startswith("--cloud"):
-                    use_cloud = True
+                    cloud_variant = "default"
                     raw = raw[7:].strip()
                 else:
                     break
 
+            use_cloud = cloud_variant is not None
+
             task = raw
             if not task:
                 console.print(
-                    "[red]Использование: /agent [--apply] [--cloud] <задача>\n"
-                    "  --apply — разрешить запись в output/\n"
-                    "  --cloud — использовать облачную модель для ReAct[/]"
+                    "[red]Использование: /agent [--apply] [--cloud[-good|-big|-nvidia|-gemma]] <задача>\n"
+                    "  --apply         — разрешить запись в output/\n"
+                    "  --cloud         — дефолтная облачная модель\n"
+                    "  --cloud-good    — Claude Haiku 5.5 (дёшево + качество)\n"
+                    "  --cloud-big     — Grok 4.20 (2M контекст)\n"
+                    "  --cloud-nvidia  — Nemotron 120B free\n"
+                    "  --cloud-gemma   — Gemma 4 31B free\n"
+                    "  (без флагов — локальная модель)[/]"
                 )
                 continue
             if not task:
@@ -150,9 +186,25 @@ def main():
             from agent.tools import get_default_tools as _get_tools
             current_tools = _get_tools(allow_write=allow_write)
 
-            # Выбираем провайдера: local (3B/7B) или cloud
-            react_provider = cloud if use_cloud else local
-            provider_label = "облако" if use_cloud else "локально"
+            # Выбираем провайдера
+            if cloud_variant == "good":
+                react_provider = cloud_good
+                provider_label = f"облако ({cloud_good.model})"
+            elif cloud_variant == "big":
+                react_provider = cloud_big
+                provider_label = f"облако ({cloud_big.model})"
+            elif cloud_variant == "nvidia":
+                react_provider = cloud_nvidia
+                provider_label = f"облако ({cloud_nvidia.model})"
+            elif cloud_variant == "gemma":
+                react_provider = cloud_gemma
+                provider_label = f"облако ({cloud_gemma.model})"
+            elif cloud_variant == "default":
+                react_provider = cloud_default
+                provider_label = f"облако ({cloud_default.model})"
+            else:
+                react_provider = local
+                provider_label = "локально"
 
             # Создаём loop с актуальными навыками
             react = ReActLoop(

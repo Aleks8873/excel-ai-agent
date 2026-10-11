@@ -164,13 +164,18 @@ C:\Агент\
 
 ## 💰 Экономика
 
-**Расценки (USD за 1M токенов):**
-| Модель | Вход | Выход |
-|---|---|---|
-| DeepSeek V4 Flash | $0.14 | $0.28 |
-| GPT-5.6 Luna | $0.20 | $1.20 |
-| Grok 4.5 | $2.00 | $6.00 |
-| Claude Opus 5 | $5.00 | $25.00 |
+## Актуальные модели (октябрь 2026)
+
+| Модель | Вход | Выход | Контекст | Tools |
+|---|---|---|---|---|
+| anthropic/claude-haiku-5.5 | $0.10 | $0.50 | 1M | ✅ |
+| openai/gpt-5.6-luna | $0.20 | $1.20 | 1M | ✅ |
+| xiaomi/mimo-v2.6-flash | $0.14 | $0.28 | 1M | ✅ |
+| meta-llama/llama-4-scout | $0.10 | $0.30 | 1.3M | ✅ |
+| x-ai/grok-4.20 | $1.25 | $2.50 | 2M | ✅ |
+| anthropic/claude-sonnet-5.5 | $2.00 | $10.00 | 1M | ✅ |
+| anthropic/claude-opus-5 | $5.00 | $25.00 | 1M | ✅ |
+| anthropic/claude-opus-5:batch | $2.50 | $12.50 | 1M | ✅ |
 
 **Локаль — $0.**
 **`openrouter/free` — $0** (лимиты 50/день без депозита).
@@ -273,3 +278,71 @@ pip list
 - Если сломалось — **восстановление** из бэкапа.
 - Файлы — **UTF-8 без BOM**.
 - Читать UTF-8 в PowerShell 5.1 — `python -c "print(open(..., encoding='utf-8').read())"`.
+
+---
+
+## 🆕 Обновление: октябрь 2026 (после выходных)
+
+### Что добавлено
+
+- **ReAct-цикл** (`agent/react/`): parser.py, loop.py.
+- **Инструменты** (`agent/tools/`): read_file, list_dir, search_code, get_git_log, write_file.
+- **Веб-интерфейс** (`web/server.py`): FastAPI + SSE-стриминг ReAct.
+- **Стриминг** в `OllamaProvider` и `OpenRouterProvider`.
+- **Флаги** `/agent`:
+  - `--apply` — разрешить write_file.
+  - `--cloud` — дефолтная облачная модель.
+  - `--cloud-good` — Claude Haiku 5.5.
+  - `--cloud-big` — Grok 4.20 (2M контекст).
+  - `--cloud-nvidia` — NVIDIA Nemotron 120B free.
+  - `--cloud-gemma` — Google Gemma 4 31B free.
+- **Защита** от зацикливания в ReAct.
+- **Модель и стоимость** в выводе ReAct.
+
+### Git
+
+- Локально: **11 коммитов**.
+- HEAD: `b3920b0`.
+- Remote: **не настроен** (Яндекс лежит).
+
+### Актуальные модели (октябрь 2026)
+
+**Бесплатные** (с tools):
+- `apodex/apodex-1.1-mini:free` — 262K, **дефолт**.
+- `nvidia/nemotron-3-super-120b-a12b:free` — 262K.
+- `google/gemma-4-31b-it:free` — 262K.
+- `nvidia/nemotron-3.5-lightning:free` — 1M.
+- `thinkingmachines/inkling:free` — 1M.
+
+**Платные** (с tools):
+| Модель | Вход | Выход | Контекст |
+|---|---|---|---|
+| `anthropic/claude-haiku-5.5` | $0.10 | $0.50 | 1M |
+| `openai/gpt-5.6-luna` | $0.20 | $1.20 | 1M |
+| `xiaomi/mimo-v2.6-flash` | $0.14 | $0.28 | 1M |
+| `meta-llama/llama-4-scout` | $0.10 | $0.30 | 1.3M |
+| `x-ai/grok-4.20` | $1.25 | $2.50 | 2M |
+| `anthropic/claude-sonnet-5.5` | $2.00 | $10.00 | 1M |
+| `anthropic/claude-opus-5` | $5.00 | $25.00 | 1M |
+
+### Боевой тест
+
+**Задача**: анализ `task.bas` (VBA-макрос, ~400 строк).
+**Файл**: `output/task_fixed.bas`, `output/task_fixed2.bas`.
+
+**Результаты**:
+- `apodex-1.1-mini:free`: **8 проблем** найдено, 4 шага, $0.
+- `openrouter/free` (до): 3 проблемы, 5 шагов, $0.
+
+### Известные проблемы
+
+1. **`openrouter/free`** — рулетка: может выдать content-safety, reasoning-модель, разный расход токенов.
+2. **3B на ноуте** — зацикливается на больших задачах. Для боевых — облако.
+3. **Расход токенов** — разброс 2–3× между запусками (зависит от модели за `free`).
+
+### Что дальше
+
+1. Пополнить OpenRouter на $5.
+2. Тесты моделей по очереди на `task.bas`.
+3. Скриншот веб-интерфейса для портфолио.
+4. README проекта.
