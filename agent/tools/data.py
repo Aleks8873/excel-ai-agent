@@ -36,8 +36,15 @@ class ReadExcelTool(BaseTool):
                 ok=False, content="", error="openpyxl не установлен (pip install openpyxl)"
             )
 
+        ext = p.suffix.lower()
+
         try:
-            wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+            if ext == ".xlsm":
+                wb = openpyxl.load_workbook(
+                    p, read_only=True, data_only=True, keep_vba=True
+                )
+            else:
+                wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
         except Exception as e:
             return ToolResult(
                 ok=False, content="", error=f"Ошибка чтения: {type(e).__name__}: {e}"
@@ -46,6 +53,9 @@ class ReadExcelTool(BaseTool):
         try:
             lines = []
             lines.append(f"Файл: {p.name}")
+            lines.append(f"Формат: {ext}")
+            if ext == ".xlsm":
+                lines.append("⚠️ Файл с макросами. VBA не запускается, только данные.")
             lines.append(f"Листы: {', '.join(wb.sheetnames)}")
             lines.append("")
 
