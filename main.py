@@ -37,9 +37,6 @@ def main():
     cloud_big = OpenRouterProvider(
         model=os.getenv("CLOUD_MODEL_BIG", "x-ai/grok-4.20")
     )
-    cloud_nvidia = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_NVIDIA", "nvidia/nemotron-3-super-120b-a12b:free")
-    )
     cloud_deepseek = OpenRouterProvider(
         model=os.getenv("CLOUD_MODEL_DEEPSEEK", "deepseek/deepseek-v4.1-flash")
     )
@@ -136,7 +133,6 @@ def main():
                 if raw.startswith("--apply"):
                     allow_write = True
                     raw = raw[7:].strip()
-                    raw = raw[16:].strip()
                 elif raw.startswith("--cloud-deepseek"):
                     cloud_variant = "deepseek"
                     raw = raw[16:].strip()
@@ -170,11 +166,7 @@ def main():
                     "  (без флагов — локальная модель)[/]"
                 )
                 continue
-            if not task:
-                console.print("[red]Использование: /agent <задача>[/]")
-                continue
-
-            # Собираем активные навыки по триггерам из задачи
+             # Собираем активные навыки по триггерам из задачи
             selected = vault.select_skills(task, skills_all)
             if selected["active"]:
                 active_names = [s["name"] for s in selected["active"]]
