@@ -1,0 +1,250 @@
+"""Инструменты для работы с данными: Excel, CSV, Python-скрипты."""
+
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .base import BaseTool, ToolResult
+
+
+# ---------------------------------------------------------------- read_excel
+
+class ReadExcelTool(BaseTool):
+    """Читает Excel-файл (.xlsx) и возвращает структуру: листы, заголовки, первые строки."""
+
+    name = "read_excel"
+    description = (
+        "Прочитать Excel-файл (.xlsx). Аргументы: path (строка), "
+        "sheet (опционально, имя листа), max_rows (опционально, по умолчанию 20)."
+    )
+
+    def run(self, path: str = "", sheet: str = "", max_rows: int = 20, **_) -> ToolResult:
+        if not path:
+            return ToolResult(ok=False, content="", error="path не задан")
+
+        p = Path(path)
+        if not p.exists():
+            return ToolResult(ok=False, content="", error=f"Файл не найден: {path}")
+        if not p.is_file():
+            return ToolResult(ok=False, content="", error=f"Не файл: {path}")
+
+        try:
+            import openpyxl
+        except ImportError:
+            return ToolResult(
+                ok=False, content="", error="openpyxl не установлен (pip install openpyxl)"
+            )
+
+        try:
+            wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="", error=f"Ошибка чтения: {type(e).__name__}: {e}"
+            )
+
+        try:
+            lines = []
+            lines.append(f"Файл: {p.name}")
+            lines.append(f"Листы: {', '.join(wb.sheetnames)}")
+            lines.append("")
+
+            sheets_to_read = [sheet] if sheet else wb.sheetnames[:3]
+
+            for sheet_name in sheets_to_read:
+                if sheet_name not in wb.sheetnames:
+                    lines.append(f"--- Лист '{sheet_name}': НЕ НАЙДЕН ---")
+                    continue
+
+                ws = wb[sheet_name]
+                lines.append(f"--- Лист '{sheet_name}' ---")
+                lines.append(f"Размер: {ws.max_row} строк × {ws.max_column} колонок")
+
+                row_count = 0
+                for row in ws.iter_rows(values_only=True):
+                    if row_count >= max_rows:
+                        lines.append(f"... (показано {max_rows} строк)")
+                        break
+                    cells = [str(c) if c is not None else "" for c in row]
+                    lines.append(" | ".join(cells))
+                    row_count += 1
+
+                lines.append("")
+
+            return ToolResult(ok=True, content="\n".join(lines))
+        finally:
+            wb.close()
+
+
+# --------------------------------------------------------------- write_excel
+
+class WriteExcelTool(BaseTool):
+    """Записывает данные в Excel-файл (.xlsx) внутри output/."""
+
+    name = "write_excel"
+    description = (
+        "Записать данные в Excel. Аргументы: path (внутри output/), "
+        "data (список списков), sheet (опционально, по умолчанию 'Sheet1')."
+    )
+
+    def __init__(self, safe_dir: str = "output"):
+        self.safe_dir = Path(safe_dir).resolve()
+        self.safe_dir.mkdir(parents=True, exist_ok=True)
+
+    def run(self, path: str = "", data: list | None = None, sheet: str = "Sheet1", **_) -> ToolResult:
+        if not path:
+            return ToolResult(ok=False, content="", error="path не задан")
+        if not data:
+            return ToolResult(ok=False, content="", error="data пуст")
+
+        # Убираем префикс output/ если есть
+        if path.lower().startswith("output/") or path.lower().startswith("output\\"):
+            path = path[7:].lstrip("/\\")
+
+        target = (self.safe_dir / path).resolve()
+        if not str(target).startswith(str(self.safe_dir)):
+            return ToolResult(
+                ok=False, content="", error=f"Запись разрешена только внутри {self.safe_dir}"
+            )
+
+        try:
+            import openpyxl
+        except ImportError:
+            return ToolResult(
+                ok=False, content="", error="openpyxl не установлен (pip install openpyxl)"
+            )
+
+        try:
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.title = sheet
+
+            for row in data:
+                if isinstance(row, (list, tuple)):
+                    ws.append(list(row))
+                else:
+                    ws.append([row])
+
+            target.parent.mkdir(parents=True, exist_ok=True)
+            wb.save(target)
+            wb.close()
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="", error=f"Ошибка записи: {type(e).__name__}: {e}"
+            )
+
+        return ToolResult(ok=True, content=f"Записано: {target}")
+
+
+# ----------------------------------------------------------------- read_csv
+
+class ReadCsvTool(BaseTool):
+    """Читает CSV-файл и возвращает заголовки + первые строки."""
+
+    name = "read_csv"
+    description = (
+        "Прочитать CSV. Аргументы: path (строка), "
+        "delimiter (опционально, по умолчанию ','), max_rows (по умолчанию 20)."
+    )
+
+    def run(self, path: str = "", delimiter: str = ",", max_rows: int = 20, **_) -> ToolResult:
+        if not path:
+            return ToolResult(ok=False, content="", error="path не задан")
+
+        p = Path(path)
+        if not p.exists():
+            return ToolResult(ok=False, content="", error=f"Файл не найден: {path}")
+        if not p.is_file():
+            return ToolResult(ok=False, content="", error=f"Не файл: {path}")
+
+        # Пробуем разные кодировки
+        text = None
+        for enc in ("utf-8", "utf-8-sig", "cp1251", "latin-1"):
+            try:
+                text = p.read_text(encoding=enc)
+                break
+            except UnicodeDecodeError:
+                continue
+
+        if text is None:
+            return ToolResult(
+                ok=False, content="", error="Не удалось прочитать файл ни в одной кодировке"
+            )
+
+        lines = text.splitlines()
+        result = [
+            f"Файл: {p.name}",
+            f"Всего строк: {len(lines)}",
+            "",
+        ]
+
+        for i, line in enumerate(lines[:max_rows]):
+            result.append(line)
+
+        if len(lines) > max_rows:
+            result.append(f"... (показано {max_rows} из {len(lines)})")
+
+        return ToolResult(ok=True, content="\n".join(result))
+
+
+# ---------------------------------------------------------------- run_python
+
+class RunPythonTool(BaseTool):
+    """Запускает Python-скрипт в sandbox: timeout 10 сек, работа в output/."""
+
+    name = "run_python"
+    description = (
+        "Запустить Python-код. Аргументы: code (строка с кодом). "
+        "Timeout 10 секунд. Рабочая директория — output/."
+    )
+
+    def __init__(self, safe_dir: str = "output", timeout: int = 10):
+        self.safe_dir = Path(safe_dir).resolve()
+        self.safe_dir.mkdir(parents=True, exist_ok=True)
+        self.timeout = timeout
+
+    def run(self, code: str = "", **_) -> ToolResult:
+        if not code:
+            return ToolResult(ok=False, content="", error="code не задан")
+
+        # Пишем во временный файл внутри safe_dir
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".py", dir=self.safe_dir, delete=False, encoding="utf-8"
+        ) as f:
+            f.write(code)
+            script_path = Path(f.name)
+
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(script_path)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=self.timeout,
+                cwd=str(self.safe_dir),
+            )
+
+            output_parts = []
+            if proc.stdout:
+                output_parts.append(f"STDOUT:\n{proc.stdout}")
+            if proc.stderr:
+                output_parts.append(f"STDERR:\n{proc.stderr}")
+            output_parts.append(f"Return code: {proc.returncode}")
+
+            content = "\n\n".join(output_parts) if output_parts else "(пустой вывод)"
+            return ToolResult(ok=(proc.returncode == 0), content=content)
+
+        except subprocess.TimeoutExpired:
+            return ToolResult(
+                ok=False, content="", error=f"Таймаут {self.timeout} сек"
+            )
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="", error=f"Ошибка запуска: {type(e).__name__}: {e}"
+            )
+        finally:
+            try:
+                script_path.unlink()
+            except Exception:
+                pass
