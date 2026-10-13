@@ -258,7 +258,7 @@ class RunPythonTool(BaseTool):
         
         try:
             proc = subprocess.run(
-                [sys.executable, str(script_path)],
+                [sys.executable, "-X", "utf8", str(script_path)],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -276,7 +276,10 @@ class RunPythonTool(BaseTool):
             output_parts.append(f"Return code: {proc.returncode}")
 
             content = "\n\n".join(output_parts) if output_parts else "(пустой вывод)"
-            return ToolResult(ok=(proc.returncode == 0), content=content)
+            if proc.returncode != 0:
+                err = (proc.stderr or "").strip() or f"exit code {proc.returncode}"
+                return ToolResult(ok=False, content=content, error=err[:500])
+            return ToolResult(ok=True, content=content)
 
         except subprocess.TimeoutExpired:
             return ToolResult(

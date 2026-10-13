@@ -43,7 +43,18 @@ def main():
     cloud_opus = OpenRouterProvider(
         model=os.getenv("CLOUD_MODEL_OPUS", "anthropic/claude-opus-5")
     )
-
+    cloud_nemotron_super = OpenRouterProvider(
+        model=os.getenv(
+            "CLOUD_MODEL_NEMOTRON_SUPER",
+            "nvidia/nemotron-3-super-120b-a12b:free",
+        )
+    )
+    cloud_nemotron_ultra = OpenRouterProvider(
+        model=os.getenv(
+            "CLOUD_MODEL_NEMOTRON_ULTRA",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+        )
+    )
     # Дефолтное облако — то же, что CLOUD_MODEL, используется роутером для обычного чата
     cloud = cloud_default
 
@@ -139,6 +150,12 @@ def main():
                 elif raw.startswith("--cloud-good"):
                     cloud_variant = "good"
                     raw = raw[12:].strip()
+                elif raw.startswith("--cloud-nemotron-super"):
+                    cloud_variant = "nemotron-super"
+                    raw = raw[22:].strip()
+                elif raw.startswith("--cloud-nemotron-ultra"):
+                    cloud_variant = "nemotron-ultra"
+                    raw = raw[22:].strip()
                 elif raw.startswith("--cloud-opus"):
                     cloud_variant = "opus"
                     raw = raw[12:].strip()
@@ -158,7 +175,9 @@ def main():
                 console.print(
                     "[red]Использование: /agent [--apply] [--cloud[-good|-deepseek|-opus|-big]] <задача>\n"
                     "  --apply           — разрешить запись в output/\n"
-                    "  --cloud           — apodex-1.1-mini:free (бесплатно)\n"
+                    "  --cloud-nemotron-super — Nemotron 3 Super 120B (бесплатно)\n"
+                    "  --cloud-nemotron-ultra — Nemotron 3 Ultra 550B (бесплатно)\n"
+                    "  --cloud           — apodex-1.1-mini:free (бесплатно, может быть недоступна)\n"
                     "  --cloud-good      — Claude Haiku 5.5 (~1.9 ₽)\n"
                     "  --cloud-deepseek  — DeepSeek V4.1 Flash (~1.6 ₽)\n"
                     "  --cloud-big       — Grok 4.20, 2M контекст (~1.7 ₽)\n"
@@ -183,7 +202,13 @@ def main():
             current_tools = _get_tools(allow_write=allow_write)
 
             # Выбираем провайдера
-            if cloud_variant == "good":
+            if cloud_variant == "nemotron-super":
+                react_provider = cloud_nemotron_super
+                provider_label = f"облако ({cloud_nemotron_super.model})"
+            elif cloud_variant == "nemotron-ultra":
+                react_provider = cloud_nemotron_ultra
+                provider_label = f"облако ({cloud_nemotron_ultra.model})"
+            elif cloud_variant == "good":
                 react_provider = cloud_good
                 provider_label = f"облако ({cloud_good.model})"
             elif cloud_variant == "deepseek":

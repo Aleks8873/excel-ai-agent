@@ -66,5 +66,9 @@ _gen_dirty.py
 sales_*.xlsx
 managers.csv
 
+# Отчёты тестов
+report_*.xlsx
+out_test.xlsx
+
 # Карты
 PROJECT_MAP_OLD.md

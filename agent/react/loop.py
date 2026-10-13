@@ -155,7 +155,9 @@ class ReActLoop:
 
         if result.ok:
             return result.content
-        return f"Ошибка инструмента: {result.error}"
+        if result.error:
+            return f"Ошибка инструмента: {result.error}\n\n{result.content}"
+        return f"Ошибка инструмента (без описания):\n\n{result.content}"
 
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
