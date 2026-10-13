@@ -228,13 +228,34 @@ class RunPythonTool(BaseTool):
         if not code:
             return ToolResult(ok=False, content="", error="code не задан")
 
+        # Shim: подменяет 'python' на sys.executable в subprocess.run.
+        # На Windows иначе подхватывается Store-alias без pandas.
+        shim = (
+            "import subprocess as _sp, sys as _sys\n"
+            "_real_run = _sp.run\n"
+            "def _patched_run(cmd, *a, **kw):\n"
+            "    if isinstance(cmd, (list, tuple)) and cmd:\n"
+            "        if cmd[0] in ('python', 'python.exe', 'python3', 'python3.exe'):\n"
+            "            cmd = [_sys.executable] + list(cmd[1:])\n"
+            "    return _real_run(cmd, *a, **kw)\n"
+            "_sp.run = _patched_run\n"
+        )
+
         # Пишем во временный файл внутри safe_dir
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".py", dir=self.safe_dir, delete=False, encoding="utf-8"
         ) as f:
-            f.write(code)
+            f.write(shim + code)
             script_path = Path(f.name)
 
+        # Окружение: UTF-8 и venv в PATH
+        import os
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "utf-8"
+        env["PYTHONUTF8"] = "1"
+        venv_scripts = Path(sys.executable).parent
+        env["PATH"] = str(venv_scripts) + os.pathsep + env.get("PATH", "")
+        
         try:
             proc = subprocess.run(
                 [sys.executable, str(script_path)],
@@ -244,6 +265,7 @@ class RunPythonTool(BaseTool):
                 errors="replace",
                 timeout=self.timeout,
                 cwd=str(self.safe_dir),
+                env=env,
             )
 
             output_parts = []

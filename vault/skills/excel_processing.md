@@ -70,6 +70,13 @@ un_python(code) — для коротких скриптов (timeout 10 сек)
 un_python.
 - Рабочая директория — output/. Импортируй файлы только из output/.
 
+### Важно: запуск подпроцессов
+- **Никогда не используй `subprocess.run(['python', ...])`** — на Windows это подхватывает Store-alias, у которого нет pandas.
+- Если всё-таки нужен subprocess — **только `sys.executable`**:
+  ```python
+  import subprocess, sys
+  r = subprocess.run([sys.executable, "script.py"], capture_output=True, text=True)
+
 ## Типичные ошибки
 
 - 

@@ -62,6 +62,9 @@ test_*.xlsx
 test_*.xlsm
 test_*.xls
 test_*.csv
+_gen_dirty.py
+sales_*.xlsx
+managers.csv
 
 # Карты
 PROJECT_MAP_OLD.md
