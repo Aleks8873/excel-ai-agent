@@ -107,6 +107,17 @@ class WriteExcelTool(BaseTool):
         if not data:
             return ToolResult(ok=False, content="", error="data пуст")
 
+        # Запрет .xlsm — openpyxl не сохраняет VBA
+        if path.lower().endswith(".xlsm"):
+            return ToolResult(
+                ok=False,
+                content="",
+                error=(
+                    "Запись .xlsm не поддерживается. openpyxl не создаёт "
+                    "рабочие макросы. Сохрани как .xlsx."
+                ),
+            )
+
         # Убираем префикс output/ если есть
         if path.lower().startswith("output/") or path.lower().startswith("output\\"):
             path = path[7:].lstrip("/\\")
