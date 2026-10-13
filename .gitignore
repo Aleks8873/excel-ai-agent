@@ -38,13 +38,13 @@ Thumbs.db
 # Vault — данные пользователя, не коммитим
 vault/memory/
 vault/.obsidian/
-# Output (�������� �����)
+# Output (              )
 output/
 
-# Output (�������� �����)
+# Output (              )
 output/
 
-# ������ �������
+#               
 # Output (тестовые файлы)
 output/
 
@@ -56,6 +56,12 @@ check_*.py
 list_models.py
 test_regex.py
 test_react_debug.py
+
+# Временные Excel/CSV для тестов
+test_*.xlsx
+test_*.xlsm
+test_*.xls
+test_*.csv
 
 # Карты
 PROJECT_MAP_OLD.md
