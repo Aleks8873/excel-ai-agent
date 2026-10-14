@@ -14,6 +14,7 @@ from .data import (
     ReadCsvTool,
     RunPythonTool,
 )
+from .dumont_report import CreateReportTool
 
 
 def get_default_tools(allow_write: bool = False) -> dict[str, BaseTool]:
@@ -34,6 +35,7 @@ def get_default_tools(allow_write: bool = False) -> dict[str, BaseTool]:
         tools.append(WriteFileTool())
         tools.append(WriteExcelTool())
         tools.append(RunPythonTool())
+        tools.append(CreateReportTool())
     return {t.name: t for t in tools}
 
 
@@ -49,5 +51,6 @@ __all__ = [
     "WriteExcelTool",
     "ReadCsvTool",
     "RunPythonTool",
+    "CreateReportTool",
     "get_default_tools",
 ]

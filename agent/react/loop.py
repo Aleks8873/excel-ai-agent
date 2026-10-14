@@ -158,7 +158,72 @@ class ReActLoop:
         if result.error:
             return f"Ошибка инструмента: {result.error}\n\n{result.content}"
         return f"Ошибка инструмента (без описания):\n\n{result.content}"
+    def _collect_expected_files(self, steps: list[ReActStep], task: str = "") -> list[str]:
+        """Собирает пути файлов, которые агент ОБЕЩАЛ создать."""
+        paths = []
+        for step in steps:
+            if not step.is_action:
+                continue
+            ai = step.action_input or {}
+            if step.action == "write_file":
+                p = ai.get("path")
+                if p:
+                    paths.append(str(p))
+            elif step.action == "write_excel":
+                p = ai.get("path")
+                if p:
+                    paths.append(str(p))
+            elif step.action == "create_report":
+                p = ai.get("xlsx_path") or ai.get("path")
+                if p:
+                    paths.append(str(p))
 
+        # Плюс — пути, явно упомянутые в задаче
+        if task:
+            import re
+            # Ищем что-то типа output/что-то.xlsx или output\что-то.xlsx
+            matches = re.findall(
+                r"output[\\/][\w\-.]+\.(?:xlsx|xlsm|xls|csv|md|txt|png)",
+                task,
+                flags=re.IGNORECASE,
+            )
+            for m in matches:
+                paths.append(m)
+
+        # Убираем дубли, сохраняя порядок
+        seen = set()
+        uniq = []
+        for p in paths:
+            if p not in seen:
+                seen.add(p)
+                uniq.append(p)
+        return uniq
+
+    def _file_exists(self, rel_path: str) -> bool:
+        """Проверяет, что файл реально создан. Ищет в корне и в output/."""
+        from pathlib import Path
+        p = Path(rel_path)
+
+        # Если путь абсолютный — проверяем как есть
+        if p.is_absolute():
+            return p.exists()
+
+        # Убираем префикс output/ для проверки в обоих местах
+        rel = rel_path
+        if rel.lower().startswith("output/") or rel.lower().startswith("output\\"):
+            rel = rel[7:].lstrip("/\\")
+
+        # Корень проекта (родитель output/)
+        root = Path.cwd()
+        # output/ относительно корня
+        output_dir = root / "output"
+
+        candidates = [
+            root / rel_path,          # как есть от корня
+            root / rel,               # без префикса output/
+            output_dir / rel,         # в output/
+        ]
+        return any(c.exists() for c in candidates)
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
         t_start = time.time()
@@ -173,9 +238,10 @@ class ReActLoop:
         self._log(f"REACT TASK: {task}")
         self._log("=" * 60)
 
+        last_actions: list[str] = []
+
         for i in range(1, self.max_steps + 1):
             result.iterations = i
-            last_actions: list[str] = []
             self._log(f"\n--- Шаг {i}/{self.max_steps} ---")
 
             def on_token(chunk: str):
@@ -216,7 +282,39 @@ class ReActLoop:
             })
 
             if step.is_final:
-                result.final_answer = step.final_answer or ""
+                # Автопроверка: были ли обещаны файлы, и созданы ли они
+                expected = self._collect_expected_files(result.steps, task)
+                missing = [p for p in expected if not self._file_exists(p)]
+
+                if missing and i < self.max_steps:
+                    # Есть пропавшие файлы — не принимаем ответ, просим переделать
+                    self._log(f"[VERIFY] Файлы не созданы: {missing}. Прошу переделать.")
+                    messages.append(Message(role="assistant", content=raw))
+                    messages.append(Message(
+                        role="user",
+                        content=(
+                            "⚠️ Проверка показала: следующие файлы НЕ созданы, "
+                            "хотя ты мог их обещать:\n"
+                            + "\n".join(f"  - {p}" for p in missing)
+                            + "\n\nПроверь реально ли они существуют (через list_dir "
+                            "или read_file), и если нет — создай их через "
+                            "write_file / write_excel / create_report. "
+                            "Если файл создавать не нужно — дай Final Answer "
+                            "без утверждений о сохранении."
+                        ),
+                    ))
+                    continue
+
+                if missing:
+                    # Последняя попытка исчерпана — отдаём ответ с предупреждением
+                    result.final_answer = (
+                        f"⚠️ ВНИМАНИЕ: агент утверждает, что работа выполнена, "
+                        f"но следующие файлы НЕ найдены: {missing}\n\n"
+                        + (step.final_answer or "")
+                    )
+                else:
+                    result.final_answer = step.final_answer or ""
+
                 result.stopped_reason = "final_answer"
                 self._log(f"[FINAL] {result.final_answer[:500]}")
                 self._emit("final", {"answer": result.final_answer})

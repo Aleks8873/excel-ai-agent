@@ -222,6 +222,7 @@ class WriteFileTool(BaseTool):
                 raw_content,
                 _re.DOTALL,
             )
+            
 
         # Убираем префикс output/ или output\ если модель его добавила
         if path.lower().startswith("output/") or path.lower().startswith("output\\"):

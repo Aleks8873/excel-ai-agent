@@ -68,17 +68,35 @@ RE_FINAL = re.compile(
 )
 
 def _clean_keys(d: dict) -> dict:
-    """Убирает лишние кавычки у ключей.
+    """Убирает лишние кавычки у ключей и мусорные концевые кавычки у строк.
 
-    Бывает, 7B возвращает {"\"path\"": "x"} → ключ '"path"'.
-    Приводим к {'path': 'x'}.
+    Бывает, 7B возвращает {"\\"path\\"": "x"} → ключ '"path"'.
+    Бывает, модель добавляет мусорный \\" в конец строки: 'print(1)\\n"'.
     """
     result = {}
     for k, v in d.items():
         if isinstance(k, str):
             k = k.strip().strip('"').strip("'")
+        if isinstance(v, str):
+            v = _strip_trailing_quote(v)
         result[k] = v
     return result
+
+
+def _strip_trailing_quote(s: str) -> str:
+    """Срезает ОДИНОЧНУЮ (непарную) концевую кавычку — мусор от модели.
+
+    НЕ трогает парные кавычки: 'Q1' остаётся 'Q1'.
+    """
+    if not s or len(s) < 2:
+        return s
+    last = s[-1]
+    if last not in ('"', "'"):
+        return s
+    # Нечётное количество — одна непарная, срезаем
+    if s.count(last) % 2 == 1:
+        return s[:-1]
+    return s
 
 def _parse_action_input(raw: str) -> dict:
     """Пытается распарсить Action Input как JSON.
@@ -93,6 +111,19 @@ def _parse_action_input(raw: str) -> dict:
     raw = raw.strip()
     if not raw:
         return {}
+
+    # Чистим финальный мусор от модели: закрывающие \" \n ' и лишние кавычки
+    # Пример: '{"code": "...\\n"}' → '{"code": "..."}'
+    # Срезаем хвосты: \n, \", ', " в конце строки
+    raw = raw.rstrip()
+    # Убираем trailing \n и одиночные кавычки в конце
+    while raw and raw[-1] in ("\n", "\r", " ", "\t"):
+        raw = raw[:-1]
+    # Если в конце "сломанный" мусор — пробуем срезать
+    if raw.endswith('\\"'):
+        raw = raw[:-2]
+    if raw.endswith("\\'"):
+        raw = raw[:-2]
 
     # Убираем markdown-обёртку ```json ... ```
     if raw.startswith("```"):
@@ -178,14 +209,59 @@ def _parse_action_input(raw: str) -> dict:
 
 
 def parse_react(text: str) -> ReActStep:
-    """Парсит ответ модели в ReActStep."""
+    """Парсит ответ модели в ReActStep. Понимает text-формат и JSON."""
     step = ReActStep(raw=text)
 
     if not text or not text.strip():
         return step
 
+    # --- JSON-формат (Super/Ultra Nemotron и др.) ---
+    stripped = text.strip()
+    # Убираем markdown-обёртку ```json ... ```
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```(?:json)?\s*", "", stripped)
+        stripped = re.sub(r"\s*```$", "", stripped)
+        stripped = stripped.strip()
+    if stripped.startswith("{"):
+        try:
+            obj = json.loads(stripped)
+            if isinstance(obj, dict):
+                # Thought
+                for k in ("Thought", "thought"):
+                    if k in obj:
+                        step.thought = str(obj[k]).strip()
+                        break
+                # Final Answer
+                for k in ("Final Answer", "final_answer", "final"):
+                    if k in obj:
+                        step.final_answer = str(obj[k]).strip()
+                        return step
+                # Action + Action Input
+                action = None
+                for k in ("Action", "action"):
+                    if k in obj:
+                        action = str(obj[k]).strip()
+                        break
+                if action:
+                    step.action = action
+                    for k in ("Action Input", "action_input", "actionInput"):
+                        if k in obj:
+                            ai = obj[k]
+                            if isinstance(ai, dict):
+                                step.action_input = _clean_keys(ai)
+                            elif isinstance(ai, str):
+                                step.action_input = _parse_action_input(ai)
+                            else:
+                                step.action_input = {"_raw": str(ai)}
+                            break
+                    return step
+        except json.JSONDecodeError:
+            pass
+
+    # --- Text-формат (Thought/Action/Action Input) ---
     # Thought
     m = RE_THOUGHT.search(text)
+    
     if m:
         step.thought = m.group(1).strip()
 

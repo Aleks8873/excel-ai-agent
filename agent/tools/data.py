@@ -211,17 +211,21 @@ class ReadCsvTool(BaseTool):
 # ---------------------------------------------------------------- run_python
 
 class RunPythonTool(BaseTool):
-    """Запускает Python-скрипт в sandbox: timeout 10 сек, работа в output/."""
+    """Запускает Python-скрипт в sandbox: timeout 10 сек, cwd — корень проекта."""
 
     name = "run_python"
     description = (
         "Запустить Python-код. Аргументы: code (строка с кодом). "
-        "Timeout 10 секунд. Рабочая директория — output/."
+        "Timeout 10 секунд. Рабочая директория — корень проекта (D:\\Агент). "
+        "Входные файлы (sales_q1.xlsx и т.п.) — по имени, без префиксов. "
+        "Писать результаты — в output/ явно (например, 'output/report.xlsx')."
     )
 
     def __init__(self, safe_dir: str = "output", timeout: int = 10):
-        self.safe_dir = Path(safe_dir).resolve()
-        self.safe_dir.mkdir(parents=True, exist_ok=True)
+        self.output_dir = Path(safe_dir).resolve()
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        # cwd для subprocess — корень проекта (родитель output/)
+        self.work_dir = self.output_dir.parent
         self.timeout = timeout
 
     def run(self, code: str = "", **_) -> ToolResult:
@@ -241,9 +245,9 @@ class RunPythonTool(BaseTool):
             "_sp.run = _patched_run\n"
         )
 
-        # Пишем во временный файл внутри safe_dir
+        # Пишем во временный файл в output/ (виден, удаляется в finally)
         with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".py", dir=self.safe_dir, delete=False, encoding="utf-8"
+            mode="w", suffix=".py", dir=self.output_dir, delete=False, encoding="utf-8"
         ) as f:
             f.write(shim + code)
             script_path = Path(f.name)
@@ -255,7 +259,7 @@ class RunPythonTool(BaseTool):
         env["PYTHONUTF8"] = "1"
         venv_scripts = Path(sys.executable).parent
         env["PATH"] = str(venv_scripts) + os.pathsep + env.get("PATH", "")
-        
+
         try:
             proc = subprocess.run(
                 [sys.executable, "-X", "utf8", str(script_path)],
@@ -264,7 +268,7 @@ class RunPythonTool(BaseTool):
                 encoding="utf-8",
                 errors="replace",
                 timeout=self.timeout,
-                cwd=str(self.safe_dir),
+                cwd=str(self.work_dir),
                 env=env,
             )
 

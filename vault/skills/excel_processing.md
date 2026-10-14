@@ -39,9 +39,42 @@ ead_csv.
 
 ## Запись файлов
 
-- **.xlsx** — используй write_excel(path, data, sheet). Только в output/.
-- Имя файла — оригинальное + суффикс (
-eport_fixed.xlsx).
+- **`.xlsx`, простой однолистовой** — `write_excel(path, data, sheet)`. Только в `output/`.
+- **`.xlsx`, красивый многолистовой с pivot + chart** — `create_report(...)`. См. ниже.
+- **`.csv`** — промежуточный формат для передачи данных между шагами. Пиши через `run_python` (`df.to_csv('output/clean.csv', index=False, encoding='utf-8')`).
+- **НЕ используй `pd.ExcelWriter` напрямую** в `run_python` — это обходит инструменты и даёт «голый» отчёт без форматирования.
+- Имя файла — оригинальное + суффикс (`report_fixed.xlsx`).
+
+## Пайплайн отчёта (ОБЯЗАТЕЛЬНО)
+
+Финальный отчёт клиенту — **всегда через `create_report`** (Dumont).
+
+**Порядок:**
+1. `read_excel` / `read_csv` — читаем сырьё.
+2. `run_python` — pandas: чистка, объединение, агрегация.
+3. **Обязательно:** `df.to_csv('output/clean.csv', index=False, encoding='utf-8')` — промежуточный результат.
+4. `create_report(csv_path='clean.csv', xlsx_path='report.xlsx', pivot_values='Сумма', pivot_index='Категория', pivot_columns='Город', aggfunc='sum', chart='bar')` — финальный отчёт.
+
+**Что даёт `create_report`:**
+- Лист **Data** — сырые данные с автофильтрами и форматированием.
+- Лист **Pivot** — сводная с итогами (Totals по строкам и колонкам).
+- Лист **Charts** — встроенный график.
+- Всё в одном `.xlsx`.
+
+**Параметры `create_report`:**
+- `csv_path` (обязательно) — путь к CSV в `output/`.
+- `xlsx_path` (обязательно) — имя итогового файла в `output/`.
+- `pivot_values` (обязательно) — колонка-значение для агрегации.
+- `pivot_index` (обязательно) — колонка-строки.
+- `pivot_columns` (опционально) — колонка-колонки.
+- `aggfunc` — `sum`/`mean`/`count`/`min`/`max` (по умолчанию `sum`).
+- `chart` — `bar`/`line`/`pie`/`doughnut`/`scatter`/`area`/`none` (по умолчанию `bar`).
+
+**ВАЖНО:** `create_report` **не чистит** данные. Если категории в разном регистре, пропуски, дубли — они попадут в отчёт как есть. **Сначала чисти, потом `create_report`.**
+
+**Когда `create_report` не подходит:**
+- Нужна только **одна таблица** без pivot и графика → `write_excel`.
+- Клиент просит **несколько отдельных листов** без pivot → `write_excel` несколько раз или `run_python` + `pd.ExcelWriter` (крайний случай).
 
 ## Правила обработки данных (pandas)
 
@@ -64,12 +97,10 @@ eport_fixed.xlsx).
 
 ## Запуск кода
 
-- 
-un_python(code) — для коротких скриптов (timeout 10 сек).
-- Длинные скрипты — сохрани в output/script.py через write_file, запусти 
-un_python.
-- Рабочая директория — output/. Импортируй файлы только из output/.
-
+- `run_python(code)` — для коротких скриптов (timeout 10 сек).
+- Длинные скрипты — сохрани в `output/script.py` через `write_file`, запусти `run_python`.
+- Рабочая директория — `output/`. Импортируй файлы только из `output/`.
+- **НЕ используй `pd.ExcelWriter` напрямую** — для отчёта клиенту есть `create_report`.
 ### Важно: запуск подпроцессов
 - **Никогда не используй `subprocess.run(['python', ...])`** — на Windows это подхватывает Store-alias, у которого нет pandas.
 - Если всё-таки нужен subprocess — **только `sys.executable`**:
