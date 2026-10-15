@@ -69,6 +69,8 @@ managers.csv
 # Отчёты тестов
 report_*.xlsx
 out_test.xlsx
+# Временные тестовые скрипты
+_test_*.py
 
 # Карты
 PROJECT_MAP_OLD.md

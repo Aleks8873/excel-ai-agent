@@ -78,47 +78,85 @@ class CreateReportTool(BaseTool):
         if not csv_full.exists():
             return ToolResult(ok=False, content="", error=f"CSV не найден: {csv_rel}")
 
-        # Dumont требует ДВЕ оси. Если pivot_columns не задан —
-        # подставляем колонку-заглушку "Итого" во временный CSV.
+        # Dumont требует ДВЕ оси и ПОЛНУЮ pivot-матрицу.
+        # Если pivot_columns не задан — подставляем "Итого".
+        # Если в pivot-матрице есть пропуски (не все комбинации заполнены) —
+        # заполняем нулями. Иначе Dumont падает с 'float has no len()'.
         tmp_csv_full = None
         actual_csv = csv_full
         actual_pivot_columns = pivot_columns
 
+        try:
+            import pandas as pd
+        except ImportError:
+            return ToolResult(
+                ok=False, content="",
+                error="pandas не установлен (нужен для подготовки CSV)",
+            )
+
+        try:
+            df = pd.read_csv(csv_full, encoding="utf-8")
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="",
+                error=f"Не прочитать CSV: {type(e).__name__}: {e}",
+            )
+
+        # Проверяем, что pivot-колонки есть
+        for col in (pivot_index, pivot_values):
+            if col not in df.columns:
+                return ToolResult(
+                    ok=False, content="",
+                    error=f"Колонка '{col}' не найдена в CSV. Есть: {list(df.columns)}",
+                )
+        if pivot_columns and pivot_columns not in df.columns:
+            return ToolResult(
+                ok=False, content="",
+                error=f"Колонка '{pivot_columns}' не найдена в CSV. Есть: {list(df.columns)}",
+            )
+
+        try:
+            if pivot_columns:
+                # Строим ПОЛНУЮ матрицу index × columns с нулями.
+                full = df.pivot_table(
+                    values=pivot_values,
+                    index=pivot_index,
+                    columns=pivot_columns,
+                    aggfunc=aggfunc,
+                    fill_value=0,
+                    dropna=False,
+                ).fillna(0)
+
+                # Разворачиваем обратно в "длинный" формат
+                df = full.stack().reset_index()
+                df.columns = [pivot_index, pivot_columns, pivot_values]
+                df[pivot_columns] = df[pivot_columns].astype(str)
+            else:
+                if "Итого" in df.columns:
+                    return ToolResult(
+                        ok=False, content="",
+                        error="Колонка 'Итого' уже есть в данных. Укажи pivot_columns явно.",
+                    )
+                df["Итого"] = "Итого"
+                actual_pivot_columns = "Итого"
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="",
+                error=f"Ошибка подготовки pivot: {type(e).__name__}: {e}",
+            )
+
+        # Пишем временный CSV ВСЕГДА — структура могла измениться после pivot_table
+        tmp_name = f"_tmp_dumont_{abs(hash(str(xlsx_full))) % 10**8}.csv"
+        tmp_csv_full = (self.safe_dir / tmp_name).resolve()
+        try:
+            df.to_csv(tmp_csv_full, index=False, encoding="utf-8")
+        except Exception as e:
+            return ToolResult(
+                ok=False, content="",
+                error=f"Не записать временный CSV: {type(e).__name__}: {e}",
+            )
+        actual_csv = tmp_csv_full
         if not pivot_columns:
-            try:
-                import pandas as pd
-            except ImportError:
-                return ToolResult(
-                    ok=False, content="",
-                    error="pandas не установлен (нужен для колонки-заглушки)",
-                )
-            try:
-                df = pd.read_csv(csv_full, encoding="utf-8")
-            except Exception as e:
-                return ToolResult(
-                    ok=False, content="",
-                    error=f"Не прочитать CSV для колонки-заглушки: {type(e).__name__}: {e}",
-                )
-
-            if "Итого" in df.columns:
-                return ToolResult(
-                    ok=False, content="",
-                    error="Колонка 'Итого' уже есть в данных. Укажи pivot_columns явно.",
-                )
-
-            df["Итого"] = "Итого"
-
-            # Временный CSV рядом с целевым
-            tmp_name = f"_tmp_dumont_{abs(hash(str(xlsx_full))) % 10**8}.csv"
-            tmp_csv_full = (self.safe_dir / tmp_name).resolve()
-            try:
-                df.to_csv(tmp_csv_full, index=False, encoding="utf-8")
-            except Exception as e:
-                return ToolResult(
-                    ok=False, content="",
-                    error=f"Не записать временный CSV: {type(e).__name__}: {e}",
-                )
-            actual_csv = tmp_csv_full
             actual_pivot_columns = "Итого"
 
         # Ищем CLI dumont (entry point в venv/Scripts)
