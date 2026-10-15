@@ -67,7 +67,9 @@ class CreateReportTool(BaseTool):
 
         # Проверка, что оба внутри safe_dir
         for p in (csv_full, xlsx_full):
-            if not str(p).startswith(str(self.safe_dir)):
+            try:
+                p.relative_to(self.safe_dir)
+            except ValueError:
                 return ToolResult(
                     ok=False, content="",
                     error=f"Только внутри {self.safe_dir}. Получено: {p}",
@@ -177,6 +179,13 @@ class CreateReportTool(BaseTool):
                 ok=False, content="",
                 error=f"Ошибка запуска Dumont: {type(e).__name__}: {e}",
             )
+        finally:
+            # Убираем временный CSV в любом случае — успех, ошибка, timeout
+            if tmp_csv_full and tmp_csv_full.exists():
+                try:
+                    tmp_csv_full.unlink()
+                except Exception:
+                    pass
 
         out = (proc.stdout or "").strip()
         err = (proc.stderr or "").strip()
@@ -195,28 +204,7 @@ class CreateReportTool(BaseTool):
                 ok=False, content=content,
                 error=(err or f"exit code {proc.returncode}")[:500],
             )
-
-        # Убираем временный CSV
-        if tmp_csv_full and tmp_csv_full.exists():
-            try:
-                tmp_csv_full.unlink()
-            except Exception:
-                pass
-
-        # Убираем временный CSV
-        if tmp_csv_full and tmp_csv_full.exists():
-            try:
-                tmp_csv_full.unlink()
-            except Exception:
-                pass
-
-        # Убираем временный CSV
-        if tmp_csv_full and tmp_csv_full.exists():
-            try:
-                tmp_csv_full.unlink()
-            except Exception:
-                pass
-
+        
         if not xlsx_full.exists():
             return ToolResult(
                 ok=False, content=content,

@@ -18,31 +18,26 @@ triggers:
 
 ## Чтение файлов
 
-- **.xlsx** — используй 
-ead_excel(path). **НЕ** 
-ead_file (вернёт бинарный мусор).
-- **.csv** — используй 
-ead_csv(path).
+- **.xlsx** — используй `read_excel(path)`. НЕ `read_file` (вернёт бинарный мусор).
+- **.csv** — используй `read_csv(path)`.
 - Если файл не читается — проверь кодировку (utf-8, cp1251, utf-16).
 
 ## Форматы Excel
 
 - **.xlsx** — обычный Excel. Читаем/пишем.
-- **.xlsm** — Excel с макросами (VBA). Читаем данные (
-ead_excel), но:
+- **.xlsm** — Excel с макросами (VBA). Читаем данные (`read_excel`), но:
   - VBA не запускается — только данные из ячеек.
   - Записать .xlsm нельзя — openpyxl не создаёт рабочие макросы.
   - Решение: сохраняй как .xlsx, макросы пользователь вставит сам.
 - **.xls** — старый формат (до 2007). Читаем через openpyxl с ограничениями.
-- **.csv** — текстовый формат. Читаем через 
-ead_csv.
+- **.csv** — текстовый формат. Читаем через `read_csv`.
 
 ## Запись файлов
 
-- **`.xlsx`, простой однолистовой** — `write_excel(path, data, sheet)`. Только в `output/`.
-- **`.xlsx`, красивый многолистовой с pivot + chart** — `create_report(...)`. См. ниже.
-- **`.csv`** — промежуточный формат для передачи данных между шагами. Пиши через `run_python` (`df.to_csv('output/clean.csv', index=False, encoding='utf-8')`).
-- **НЕ используй `pd.ExcelWriter` напрямую** в `run_python` — это обходит инструменты и даёт «голый» отчёт без форматирования.
+- **.xlsx, простой однолистовой** — `write_excel(path, data, sheet)`. Только в `output/`.
+- **.xlsx, красивый многолистовой с pivot + chart** — `create_report(...)`. См. ниже.
+- **.csv** — промежуточный формат для передачи данных между шагами. Пиши через `run_python` (`df.to_csv('output/clean.csv', index=False, encoding='utf-8')`).
+- НЕ используй `pd.ExcelWriter` напрямую в `run_python` — это обходит инструменты и даёт «голый» отчёт без форматирования.
 - Имя файла — оригинальное + суффикс (`report_fixed.xlsx`).
 
 ## Пайплайн отчёта (ОБЯЗАТЕЛЬНО)
@@ -66,58 +61,50 @@ ead_csv.
 - `xlsx_path` (обязательно) — имя итогового файла в `output/`.
 - `pivot_values` (обязательно) — колонка-значение для агрегации.
 - `pivot_index` (обязательно) — колонка-строки.
-- `pivot_columns` (опционально) — колонка-колонки.
+- `pivot_columns` (опционально) — колонка-колонки. Если не задана — Dumont подставит колонку-заглушку «Итого».
 - `aggfunc` — `sum`/`mean`/`count`/`min`/`max` (по умолчанию `sum`).
 - `chart` — `bar`/`line`/`pie`/`doughnut`/`scatter`/`area`/`none` (по умолчанию `bar`).
 
-**ВАЖНО:** `create_report` **не чистит** данные. Если категории в разном регистре, пропуски, дубли — они попадут в отчёт как есть. **Сначала чисти, потом `create_report`.**
+**ВАЖНО:** `create_report` НЕ чистит данные. Если категории в разном регистре, пропуски, дубли — они попадут в отчёт как есть. **Сначала чисти, потом `create_report`.**
 
 **Когда `create_report` не подходит:**
 - Нужна только **одна таблица** без pivot и графика → `write_excel`.
-- Клиент просит **несколько отдельных листов** без pivot → `write_excel` несколько раз или `run_python` + `pd.ExcelWriter` (крайний случай).
+- Клиент просит **несколько отдельных листов** без pivot → `write_excel` несколько раз.
 
 ## Правила обработки данных (pandas)
 
 1. Проверь данные перед обработкой:
-   - df.shape — размер.
-   - df.dtypes — типы.
-   - df.isnull().sum() — пропуски.
-   - df.duplicated().sum() — дубли.
+   - `df.shape` — размер.
+   - `df.dtypes` — типы.
+   - `df.isnull().sum()` — пропуски.
+   - `df.duplicated().sum()` — дубли.
 2. Чистка:
-   - df.drop_duplicates() — дубли.
-   - df.fillna(0) или df.dropna() — пропуски.
-   - pd.to_datetime(df['date'], errors='coerce') — даты.
-   - pd.to_numeric(df['amount'], errors='coerce') — числа.
+   - `df.drop_duplicates()` — дубли.
+   - `df.fillna(0)` или `df.dropna()` — пропуски.
+   - `pd.to_datetime(df['date'], errors='coerce')` — даты.
+   - `pd.to_numeric(df['amount'], errors='coerce')` — числа.
 3. Агрегация:
-   - df.groupby('category').agg({'amount': 'sum'}) — суммы.
-   - df.pivot_table(values='amount', index='manager', columns='month', aggfunc='sum') — свод.
+   - `df.groupby('category').agg({'amount': 'sum'})` — суммы.
+   - `df.pivot_table(values='amount', index='manager', columns='month', aggfunc='sum')` — свод.
 4. Сохранение:
-   - df.to_excel('output/report.xlsx', index=False).
-   - Или write_excel(path, data, sheet).
+   - `df.to_excel('output/report.xlsx', index=False)` — только если НЕ подходит `create_report`.
+   - Или `write_excel(path, data, sheet)`.
 
 ## Запуск кода
 
 - `run_python(code)` — для коротких скриптов (timeout 10 сек).
 - Длинные скрипты — сохрани в `output/script.py` через `write_file`, запусти `run_python`.
-- Рабочая директория — `output/`. Импортируй файлы только из `output/`.
-- **НЕ используй `pd.ExcelWriter` напрямую** — для отчёта клиенту есть `create_report`.
-### Важно: запуск подпроцессов
-- **Никогда не используй `subprocess.run(['python', ...])`** — на Windows это подхватывает Store-alias, у которого нет pandas.
-- Если всё-таки нужен subprocess — **только `sys.executable`**:
-  ```python
-  import subprocess, sys
-  r = subprocess.run([sys.executable, "script.py"], capture_output=True, text=True)
+- Рабочая директория — **корень проекта** (`D:\Агент`). Входные файлы (`sales_q1.xlsx`) — по имени. Результаты — в `output/` явно.
+- НЕ используй `pd.ExcelWriter` напрямую — для отчёта клиенту есть `create_report`.
 
 ## Типичные ошибки
 
-- 
-ead_file на .xlsx → бинарный мусор. Используй 
-ead_excel.
-- Даты как строки — приведи через pd.to_datetime.
-- Числа как строки — приведи через pd.to_numeric.
-- Дубли столбцов — проверь df.columns.
-- Кодировка cp1251 на русских CSV — указывай явно в 
-ead_csv.
+- `read_file` на `.xlsx` → бинарный мусор. Используй `read_excel`.
+- Даты как строки — приведи через `pd.to_datetime`.
+- Числа как строки — приведи через `pd.to_numeric`.
+- Дубли столбцов — проверь `df.columns`.
+- Кодировка `cp1251` на русских CSV — указывай явно в `read_csv`.
+- `create_report` не работает без pandas — проверь, что pandas установлен.
 
 ## Формат ответа
 

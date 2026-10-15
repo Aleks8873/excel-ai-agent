@@ -123,7 +123,9 @@ class WriteExcelTool(BaseTool):
             path = path[7:].lstrip("/\\")
 
         target = (self.safe_dir / path).resolve()
-        if not str(target).startswith(str(self.safe_dir)):
+        try:
+            target.relative_to(self.safe_dir)
+        except ValueError:
             return ToolResult(
                 ok=False, content="", error=f"Запись разрешена только внутри {self.safe_dir}"
             )

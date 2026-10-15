@@ -217,11 +217,25 @@ class WriteFileTool(BaseTool):
         raw_content = _kwargs.get("_raw_content")
         if raw_content and not content:
             import re as _re
+            # Ищем значение поля "content" в сыром тексте
             m = _re.search(
-                r'"content"\s*:\s*"(.+?)"\s*\}?\s*$',
+                r'"content"\s*:\s*"(.*?)"\s*\}?\s*$',
                 raw_content,
                 _re.DOTALL,
             )
+            if m:
+                extracted = m.group(1)
+                # Разэкранируем типичные последовательности
+                extracted = (
+                    extracted
+                    .replace('\\"', '"')
+                    .replace("\\n", "\n")
+                    .replace("\\t", "\t")
+                    .replace("\\\\", "\\")
+                )
+                content = extracted
+
+        # Убираем префикс output/ или output\ если модель его добавила
             
 
         # Убираем префикс output/ или output\ если модель его добавила
@@ -230,7 +244,9 @@ class WriteFileTool(BaseTool):
 
         # Безопасность: только внутри safe_dir
         target = (self.safe_dir / path).resolve()
-        if not str(target).startswith(str(self.safe_dir)):
+        try:
+            target.relative_to(self.safe_dir)
+        except ValueError:
             return ToolResult(
                 ok=False,
                 content="",

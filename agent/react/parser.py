@@ -281,10 +281,3 @@ def parse_react(text: str) -> ReActStep:
         step.final_answer = m.group(1).strip()
 
     return step
-
-    # Action Input
-    m = RE_ACTION_INPUT.search(text)
-    if m:
-        step.action_input = _parse_action_input(m.group(1))
-
-    return step
