@@ -46,6 +46,7 @@ Final Answer: <финальный ответ>
 11. **Если ты не вызвал write_file — файл НЕ сохранён. Не пиши «сохранено» без вызова.**
 15. **После успешного write_file — СРАЗУ дай Final Answer. НЕ вызывай write_file повторно.**
 16. **Если инструмент вернул "Записано: ..." — это успех. Дальше — только Final Answer.**
+17. **Если create_report вернул "Отчёт создан: ..." — это финал. СРАЗУ дай Final Answer. НЕ вызывай других инструментов.**
 
 # Пример с записью файла
 
@@ -273,6 +274,37 @@ class ReActLoop:
 
             step = parse_react(raw)
             result.steps.append(step)
+
+            # Защита от пустого ответа модели (Nemotron/Ultra срывается)
+            if not step.thought and not step.action and not step.is_final:
+                empty_count = sum(
+                    1 for s in result.steps[-3:]
+                    if not s.thought and not s.action and not s.is_final
+                )
+                self._log(f"[EMPTY] Пустой ответ модели (подряд: {empty_count})")
+
+                # Если 3 пустых подряд — модель сломалась, стоп
+                if empty_count >= 3:
+                    result.stopped_reason = "model_broken"
+                    result.final_answer = (
+                        f"Модель {result.model} вернула пустой ответ "
+                        f"{empty_count} раза подряд. Остановлено."
+                    )
+                    self._log(f"[STOP] {result.final_answer}")
+                    self._emit("final", {"answer": result.final_answer})
+                    result.elapsed_total = time.time() - t_start
+                    return result
+
+                messages.append(Message(role="assistant", content=raw or "(пусто)"))
+                messages.append(Message(
+                    role="user",
+                    content=(
+                        "Твой ответ пустой. Если задача выполнена — дай "
+                        "Final Answer с результатом. Если нет — продолжи через "
+                        "Thought + Action + Action Input."
+                    ),
+                ))
+                continue
 
             self._emit("step", {
                 "iteration": i,
