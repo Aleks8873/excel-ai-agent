@@ -1,495 +1,401 @@
-⚠️ Что надо обновить в карте
-1. Заголовок — устарел
-Сейчас:
+# 📋 Карта проекта: AI-агент с роутером
 
-text
-**Обновлено:** 2026-10-11
-**Машина:** Стационар
-**Путь:** `C:\Агент\`
-**Git:** коммиты `e691ed6` … `ed7b7da` (7)
-Реально: 14 коммитов, HEAD = b68d070. Работаем на ноуте (D:\Агент), не на стационаре.
+**Обновлено:** 2026-10-16
+**Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — выходные
+**Git:** HEAD = `258abd5`
+**Remote:** не настроен (Яндекс лежит)
+**Состояние:** рабочий инструмент, можно брать заказы
 
-2. Структура — не хватает common_mistakes.md и failures/
-В vault/skills/ добавился common_mistakes.md.
-В vault/memory/ добавилась папка failures/.
+---
 
-3. 5 облачных моделей, а в карте — старые (--cloud-nvidia, --cloud-gemma)
-Реально оставлено 5:
+## 🎯 Цель проекта
 
---cloud (apodex)
-
---cloud-good (haiku)
-
---cloud-deepseek
-
---cloud-big (grok)
-
---cloud-opus
-
---cloud-nvidia и --cloud-gemma — удалены.
-
-4. Результаты боевого теста — неполные
-В карте только 2 модели (apodex, openrouter/free). Реально протестировали 5:
-
-apodex — 8 проблем.
-
-nemotron — 5.
-
-haiku — 13.
-
-grok — 9.
-
-deepseek-v4.1-flash — 19.
-
-opus-5 — 20+.
-
-5. План — разрозненный
-В карте три блока ## Что дальше (дублируются), устаревшие задачи (write_file — уже сделано, веб-интерфейс — уже сделан).
-
-6. VPS — не упомянут
-Ты провёл эксперимент с VPS (179.254.160.14), Xray/x-ui, zapret2, Claude Code, OpenRouter. Всё удалено, кроме Xray. Но в карте этого нет.
-
-7. TUI — не упомянут
-Ты решил заменить веб-интерфейс на TUI (Textual). В карте этого нет.
-
-8. Excel-стек — приоритет №1, но в карте не выделен
-В карте есть «автоматизация отчётности» в целевых сценариях, но нет конкретного плана (read_excel, write_excel, run_python, скиллы).
-
-### Скилл `communication_style` (позже)
-
-**Цель:** научить агента общаться так же, как «наставник»:
-- по-русски, без прикрас;
-- честно о проблемах и ограничениях;
-- не гадать, а просить вывод команд;
-- объяснять «почему», а не только «что»;
-- предлагать варианты, а не один путь;
-- предупреждать о рисках заранее;
-- коммит после каждой фичи, бэкап перед экспериментом;
-- не льстить, не соглашаться ради согласия.
-
-**Где:** `vault/skills/communication_style.md`.
-
-**Триггеры:** `[общайся, стиль, как ты, наставник, объясни почему]`.
-
-**Приоритет:** после Excel-стека, до портфолио.
-
-🎯 Что я предлагаю
-Написать новую карту с нуля — актуальную на 12 окт 2026. Старую удалить или переименовать в PROJECT_MAP_OLD.md.
-
-В новой карте будет:
-
-Заголовок — актуальный (ноут + стационар, 14 коммитов, HEAD b68d070).
-
-Цель + текущий фокус (Excel-стек).
-
-Железо + VPS.
-
-Архитектура (5 моделей, failures/common_mistakes).
-
-Структура (актуальная).
-
-Что сделано (полный список).
-
-Известные проблемы (актуальные).
-
-План на следующую сессию (Excel-стек, TUI, VPN).
-
-Снимок сервера.
-
-Целевые сценарии для фриланса.
-
-Всё в одном файле, без дублей.
-
-Что делать прямо сейчас
-Два варианта:
-
-Вариант A — Я напишу новую карту целиком (2–3 минуты)
-Ты сохранишь её в D:\Агент\PROJECT_MAP.md (заменив старую). Старую — в PROJECT_MAP_OLD.md (на всякий случай).
-
-Вариант B — Ты сам поправишь старую карту по списку выше
-Дольше, но ты лучше знаешь детали.
-
-Мой совет
-Вариант A. Я напишу новую карту с нуля, учитывая все изменения (14 коммитов, 5 моделей, VPS эксперимент, TUI план, Excel-стек приоритет). Ты сохранишь её как PROJECT_MAP.md, старую — в PROJECT_MAP_OLD.md.
-
-Скажи — A или B?
-
-Если A — я сейчас напишу полную карту и дам её целиком для копирования. 🚀
-
-This response is AI-generated, for reference only.
-Напиши нову. про впс не упоминай это другой проект
-Держи новую карту — без VPS, только агент. Сохрани в D:\Агент\PROJECT_MAP.md (заменив старую).
-
-📋 Карта проекта: AI-агент с роутером
-Обновлено: 2026-10-12
-Машина: Ноут (D:\Агент) + Стационар (C:\Агент)
-Git: 14 коммитов локально, HEAD = b68d070
-Remote: не настроен (Яндекс лежит)
-Состояние: рабочий инструмент, можно брать заказы
-
-🎯 Цель проекта
 Автономный AI-агент для фриланса (не «игрушка»):
 
-Работает локально (приватное) и в облаке (сложное).
+- Работает локально (приватное) и в облаке (сложное).
+- Роутер выбирает модель по ключевым словам.
+- Память в Obsidian vault (сессии, расходы, навыки, факты).
+- Зарабатывает деньги через автоматизацию отчётности, дашборды, AI в бизнес-процессы.
 
-Роутер выбирает модель.
+**Пользователь:** аналитик, монетизация через фриланс.
+**Текущий фокус:** Excel-автоматизация + формулы в отчётах.
+**Долгосрочная цель:** TUI-интерфейс, мультиагентная архитектура, свой продукт.
 
-Память в Obsidian vault.
+---
 
-Зарабатывает деньги через автоматизацию отчётности, дашборды, AI в бизнес-процессы.
+## 🖥️ Железо
 
-Пользователь: аналитик, монетизация через фриланс.
-Текущий фокус: Excel-автоматизация (главный источник заказов).
-Долгосрочная цель: TUI-интерфейс, мультиагентная архитектура, свой продукт.
+**Ноут (основной):**
+- 8 ГБ RAM, Ollama `qwen2.5-coder:3b-instruct` (1.9 ГБ).
 
-🖥️ Железо
-Ноут (основной):
+**Стационар (выходные, для тяжёлого):**
+- Ryzen 5 3600, 16 ГБ DDR4, Radeon RX 570 (8 ГБ VRAM).
+- Ollama `qwen2.5-coder:7b-instruct`.
 
-8 ГБ RAM, Ollama qwen2.5-coder:3b-instruct.
+**Планируется:**
+- Апгрейд VRAM до 16–24 ГБ (для 14B–32B).
+- Тогда — `qwen3:14b` для ReAct.
 
-Стационар (выходные, для тяжёлого):
+---
 
-Ryzen 5 3600, 16 ГБ DDR4, Radeon RX 570 (8 ГБ VRAM).
+## 🏗️ Архитектура
 
-Ollama qwen2.5-coder:7b-instruct.
+### Ядро
 
-Планируется:
+**Провайдеры (`agent/providers/`):**
+- `OllamaProvider` — локально, стриминг через SSE, `timeout=180`, `keep_alive=30m`.
+- `OpenRouterProvider` — облако, стриминг через SSE.
 
-Апгрейд VRAM до 16–24 ГБ (для 14B–32B).
+**Router (`agent/router.py`):**
+- `_classify` — private/cloud/local по keyword из `config.yaml`.
+- `_prepare_payload` — обрезка истории: cloud = system + 1 user; local = system + 6 последних.
+- `_inject_memory` — только для локала (RAG-lite).
+- `_calc_cost`, `_log_expense`, `_check_limit` — расходы.
 
-Тогда — qwen3:14b для ReAct.
+**Vault (`agent/vault.py`):**
+- `save_session` — сохранение сессии с frontmatter.
+- `read_skills` — возвращает `{name: {name, description, triggers, body}}`.
+- `select_skills` — выбор активных навыков по triggers.
+- `search` — RAG-lite по `vault/memory/`.
 
-🏗️ Архитектура
-Ядро
-Провайдеры (agent/providers/):
+**Tools (`agent/tools/`):**
+- `base.py` — `BaseTool`, `ToolResult`.
+- `filesystem.py` — `read_file`, `list_dir`, `search_code`, `get_git_log`, `write_file`.
+- `data.py` — `read_excel` (.xlsx/.xlsm/.xls), `write_excel` (.xlsx only), `read_csv`, `run_python`.
+- `dumont_report.py` — `create_report` — многолистовой отчёт (Data + Pivot + Charts) через Dumont CLI.
 
-OllamaProvider — локально, стриминг через SSE, timeout=180, keep_alive=30m.
+**ReAct (`agent/react/`):**
+- `parser.py` — `parse_react()`, понимает **текст** (Thought/Action/Action Input) **и JSON**.
+- `loop.py` — `ReActLoop` (`on_step`, `extra_context`, защита от зацикливания, автопроверка файлов, обработка пустых ответов).
 
-OpenRouterProvider — облако, стриминг через SSE.
+### Интерфейсы
 
-Router (agent/router.py):
+**CLI (`main.py`):**
+- `/cost` — расходы.
+- `/agent [--apply] [--cloud[-good|-deepseek|-opus|-big|-nemotron-super|-nemotron-ultra]] <задача>` — ReAct.
+- `/exit`.
 
-_classify — private/cloud/local по keyword из config.yaml.
+**Веб-интерфейс (`web/server.py`):**
+- FastAPI + SSE-стриминг ReAct.
+- НЕ ИСПОЛЬЗУЕТСЯ. Планируется замена на TUI (Textual).
 
-_prepare_payload — обрезка истории: cloud = system + 1 user; local = system + 6 последних.
+### Приватность
 
-_inject_memory — только для локала (RAG-lite).
+- `private_keywords` → только локально.
+- `cloud_keywords` → облако.
+- RAG-lite только для локала — облако не видит память.
+- `.env` — не в Git.
 
-_calc_cost, _log_expense, _check_limit — расходы.
+---
 
-Vault (agent/vault.py):
+## 📁 Структура проекта
 
-save_session — сохранение сессии с frontmatter.
-
-read_skills — возвращает {name: {name, description, triggers, body}}.
-
-select_skills — выбор активных навыков по triggers.
-
-search — RAG-lite по vault/memory/.
-
-Tools (agent/tools/):
-
-read_file — умный _decode (UTF-16, UTF-8 BOM, cp1251, latin-1).
-
-list_dir, search_code (с IGNORE_DIRS), get_git_log.
-
-write_file — только в output/, с валидацией, поддержка _raw_content.
-
-ReAct (agent/react/):
-
-parser.py — parse_react(), обработка больших JSON, \', _raw_content, приоритет Action над Final Answer.
-
-loop.py — ReActLoop (on_step callback, extra_context, защита от зацикливания, elapsed_total).
-
-Интерфейсы
-CLI (main.py):
-
-/cost — расходы.
-
-/agent [--apply] [--cloud[-good|-deepseek|-opus|-big]] <задача> — ReAct.
-
-/exit.
-
-Веб-интерфейс (web/server.py):
-
-FastAPI + SSE-стриминг ReAct.
-
-Эндпоинты: /api/status, /api/chat, /api/agent, /api/agent/stream.
-
-Не нравится пользователю, планируется TUI на Textual.
-
-Приватность
-private_keywords → только локально.
-
-cloud_keywords → облако.
-
-RAG-lite только для локала — облако не видит память.
-
-.env — не в Git, права 600.
-
-📁 Структура проекта
-text
-D:\Агент\
-├── .env                    # OPENROUTER_API_KEY, LOCAL_MODEL, OLLAMA_TIMEOUT
+D:\Агент
+├── .env # OPENROUTER_API_KEY, LOCAL_MODEL, OLLAMA_TIMEOUT
 ├── .env.example
 ├── .gitignore
-├── config.yaml             # routing, pricing, daily_limit_usd
-├── main.py                 # CLI
-├── requirements.txt
-├── PROJECT_MAP.md          # этот файл
-├── task.bas                # демо-макрос для тестов
-├── test_*.py               # тесты (провайдеры, ReAct, парсер, стриминг)
-├── agent\
-│   ├── router.py
-│   ├── vault.py
-│   ├── providers\
-│   │   ├── base.py         # Message, LLMResponse (с токенами), BaseProvider
-│   │   ├── ollama.py       # СТРИМИНГ, on_token
-│   │   └── openrouter.py   # СТРИМИНГ, on_token
-│   ├── tools\
-│   │   ├── base.py         # BaseTool, ToolResult
-│   │   ├── filesystem.py   # read_file, list_dir, search_code, get_git_log, write_file
-│   │   └── __init__.py     # get_default_tools(allow_write)
-│   └── react\
-│       ├── parser.py       # parse_react
-│       ├── loop.py         # ReActLoop
-│       └── __init__.py
-├── web\
-│   └── server.py           # FastAPI + HTML + SSE
-└── vault\
-    ├── skills\
-    │   ├── code_style.md
-    │   ├── communication.md
-    │   ├── vba_analysis.md
-    │   └── common_mistakes.md
-    └── memory\
-        ├── sessions\       # YYYY-MM-DD_HH-MM-SS.md
-        ├── expenses\       # YYYY-MM-DD.md
-        ├── failures\       # YYYY-MM-DD.md (логи неудач)
-        └── facts\          # пусто
-✅ Что сделано
-База (0–3): роутинг, приватность, счётчик расходов, ObsidianVault, скиллы, RAG-lite.
+├── config.yaml # routing, pricing, daily_limit_usd
+├── main.py # CLI
+├── requirements.txt # UTF-8 без BOM (перезаписан 2026-10-16)
+├── PROJECT_MAP.md # этот файл
+├── sales_q1.xlsx # тестовые данные
+├── sales_q2.xlsx
+├── managers.csv
+├── _gen_dirty.py # генератор «грязных» данных
+├── agent
+│ ├── router.py
+│ ├── vault.py
+│ ├── providers
+│ │ ├── base.py
+│ │ ├── ollama.py # стриминг, on_token
+│ │ └── openrouter.py # стриминг, on_token
+│ ├── tools
+│ │ ├── base.py
+│ │ ├── filesystem.py
+│ │ ├── data.py
+│ │ ├── dumont_report.py
+│ │ └── init.py # get_default_tools(allow_write)
+│ └── react
+│ ├── parser.py
+│ ├── loop.py
+│ └── init.py
+├── web
+│ └── server.py # FastAPI + HTML + SSE (не используется)
+└── vault
+├── skills
+│ ├── code_style.md
+│ ├── communication.md
+│ ├── excel_processing.md
+│ └── vba_analysis.md
+└── memory
+├── sessions\ # YYYY-MM-DD_HH-MM-SS.md
+├── expenses\ # YYYY-MM-DD.md (ReAct НЕ пишет)
+├── failures\ # пусто
+└── facts
 
-Задача 4: инструменты read-only (read_file, list_dir, search_code, get_git_log).
+---
 
-Задача 5: ReAct-цикл, парсер, CLI /agent, фильтр навыков по триггерам, передача навыков в ReAct, стриминг в Ollama, write_file с --apply, защита от зацикливания, логирование неудач, скилл common_mistakes.
+## ✅ Что сделано
 
-Задача 6: веб-интерфейс (FastAPI + SSE-стриминг ReAct).
+**База:** роутинг, приватность, счётчик расходов, ObsidianVault, скиллы, RAG-lite.
 
-Сверх плана:
+**Инструменты (read-only):** `read_file`, `list_dir`, `search_code`, `get_git_log`.
 
-Стриминг OpenRouter.
+**ReAct:** цикл, парсер, CLI `/agent`, фильтр навыков по триггерам, стриминг, `write_file` с `--apply`, защита от зацикливания.
 
-Модель и стоимость в выводе ReAct.
+**Excel-стек:**
+- `read_excel` — `.xlsx`, `.xlsm` (с предупреждением про VBA), `.xls`.
+- `write_excel` — только `.xlsx`, **запрет** `.xlsm`.
+- `read_csv` — авто-определение кодировки (utf-8/cp1251) и разделителя.
+- `run_python` — sandbox (timeout 10s), **cwd = корень проекта**.
+- `create_report` (Dumont) — многолистовой отчёт (Data + Pivot + Charts), **автозаполнение неполной pivot нулями**.
 
-Скилл common_mistakes.
+**Windows-фиксы:**
+- `-X utf8` в `run_python` (иначе `open()` без encoding → не UTF-8).
+- Shim для `subprocess.run` (`'python'` → `sys.executable`).
+- Вырезание `WindowsApps` из PATH.
+- `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1`.
 
-Логирование неудач в vault/memory/failures/.
+**Защиты:**
+- Path traversal — через `relative_to`, не `startswith`.
+- Автопроверка файлов в `ReActLoop` — если модель **обещала** создать файл, но его нет — не принимаем `Final Answer`.
+- Обработка пустого ответа — 3 пустых подряд → `model_broken`, стоп.
+- `loop_detected` — порог `>= 3`.
+- Мёртвый код в parser удалён.
 
-5 облачных моделей
-Флаг	Модель	Цена	Качество	Время
---cloud	apodex/apodex-1.1-mini:free	0 ₽	8 проблем	85s
---cloud-good	anthropic/claude-haiku-5.5	~1.9 ₽	13	148s
---cloud-deepseek	deepseek/deepseek-v4.1-flash	~1.6 ₽	19	82s
---cloud-big	x-ai/grok-4.20	~1.7 ₽	9	44s
---cloud-opus	anthropic/claude-opus-5	~53 ₽	20+	196s
-Рекомендация: DeepSeek V4.1 Flash — лучшее цена/качество.
+**Скиллы:**
+- `code_style.md`, `communication.md`, `vba_analysis.md`, `excel_processing.md`.
+- Все — UTF-8 без CRLF.
 
-⚠️ Известные проблемы
-openrouter/free — рулетка. Заменён на конкретные модели (apodex, haiku, deepseek, grok, opus).
+**Гигиена (2026-10-16):**
+- `requirements.txt` перезаписан из UTF-16 LE (BOM+CRLF) в UTF-8 (LF). Коммит `258abd5`.
+- Мусор `PROJECT_SNAPSHOT.txt`, `snapshot.py` удалены.
 
-7B на 8 ГБ VRAM — медленно (~4.5 токенов/сек).
+---
 
-7B галлюцинирует VBA-синтаксис. Навык vba_analysis помогает, но не идеально. Для прода — облако.
+## ⚠️ Известные проблемы
 
-PowerShell 5.1 показывает UTF-8 как кракозябры. Читать через python -c "print(open(..., encoding='utf-8').read())" или PowerShell 7.
+**Решённые:**
+- ~~`--apply` обрезал задачу~~ — фикс.
+- ~~`run_python` запускался в `output/`~~ — фикс.
+- ~~`create_report` падал на `python -m dumont`~~ — фикс (используем `dumont.exe`).
+- ~~`create_report` падал на неполной pivot~~ — фикс (`fillna(0)`).
+- ~~Парсер не понимал JSON~~ — фикс.
+- ~~WindowsApps python.exe перебивал venv~~ — фикс (shim).
+- ~~`requirements.txt` битый (UTF-16 LE)~~ — фикс, коммит `258abd5`.
 
-ollama команда не в PATH на стационаре — использовать полный путь.
+**Активные:**
+1. **ReAct не пишет расходы** — `vault/memory/expenses/` пуста от ReAct.
+2. **`daily_limit_usd` не проверяется** в ReAct (только в чате).
+3. **Nemotron Super/Ultra** — галлюцинируют, требуют `max_steps=15`.
+4. **`config.yaml` pricing устарел** — старые модели.
+5. **`expenses/` попадает в RAG-поиск** — лишний шум.
+6. **`output/` забит** старыми `.bas` и `.xlsx`.
+7. **`web/server.py`** — устаревший (заменяется на TUI).
+8. **PowerShell 5.1** — легко создать мусорный файл случайной командой.
+9. **`main.py` — комментарии-кракозябры** (двойной комментарий «Загружаем навыки», help-текст).
+10. **Мёртвый блок в `WriteFileTool`** (filesystem.py) — двойной комментарий.
+11. **`_get_fallback`** — лишний пробел в конце строки (косметика).
 
-GitHub через Яндекс не пушится — Яндекс лежит.
+---
 
-💰 Экономика
-Актуальные модели (октябрь 2026):
+## 💰 Экономика
 
-Модель	Вход	Выход
-apodex-1.1-mini:free	$0	$0
-anthropic/claude-haiku-5.5	$0.10	$0.50
-deepseek/deepseek-v4.1-flash	$0.30	$1.20
-x-ai/grok-4.20	$1.25	$2.50
-anthropic/claude-opus-5	$5.00	$25.00
-Расход на реальный проект (анализ task.bas, ReAct, 6–10 шагов):
+**Актуальные модели (октябрь 2026):**
 
-DeepSeek — ~11–15 ₽.
+| Модель | Вход | Выход | Цена за задачу (~10 шагов) |
+|--------|------|-------|----------------------------|
+| nvidia/nemotron-3-super-120b-a12b:free | $0 | $0 | $0 |
+| nvidia/nemotron-3-ultra-550b-a55b:free | $0 | $0 | $0 |
+| deepseek/deepseek-v4.1-flash | $0.30 | $1.20 | $0.008 (~0.61 ₽) |
+| anthropic/claude-haiku-5.5 | $0.10 | $0.50 | $0.006 (~0.46 ₽) |
+| x-ai/grok-4.20 | $1.25 | $2.50 | ~$0.02 |
+| anthropic/claude-opus-5 | $5.00 | $25.00 | ~$0.50 |
 
-Haiku — ~7–10 ₽.
+**Боевой тест (Excel-отчёт):**
 
-Opus — ~360–500 ₽.
+| Модель | Шагов | Время | Стоимость | Результат |
+|--------|-------|-------|-----------|-----------|
+| Haiku | 5 | 41.6s | $0.0058 | ✅ |
+| DeepSeek | 10 | 70.0s | $0.0076 | ✅ |
+| Ultra | 11 | 193.6s | $0 | ✅ |
+| Super | 15 | 393.6s | $0 | ❌ max_steps (до фиксов) |
 
-Локаль — 0 ₽.
+**Рекомендация:**
+- **Haiku** — основной для боевых задач.
+- **DeepSeek** — бюджетный.
+- **Ultra** — бесплатная альтернатива, но медленная.
 
-При цене проекта 10 000 ₽ — маржа 96–99.9%.
+**Лимит:** `daily_limit_usd: 0.50` в `config.yaml`.
 
-Текущий лимит: daily_limit_usd: 0.50 в config.yaml.
+---
 
-🎯 План на следующую сессию
-🔴 Приоритет 1 — Excel-стек
-Установить pandas, openpyxl, matplotlib.
+## 🔴 Приоритет 0 — Устойчивость к отключению моделей
 
-Инструмент read_excel — читать .xlsx через openpyxl.
+**Причина:** 94% миграций — правка model ID в исходниках; модели отключают внезапно (Google — 28 дней, бывает 3 дня). Уже в зоне риска: `apodex/apodex-1.1-mini:free` (умерла), Nemotron free.
 
-Инструмент write_excel — писать .xlsx.
+**0.1. Реестр моделей**
+- Создать `config/models.yaml` (или секцию `models:` в `config.yaml` — решить).
+- Поля: `id`, `provider`, `flag`, `deprecation_date`, `status` (active/retired/risk), `fallback`.
+- Вынести model ID из `main.py`, `router.py`.
+- Router: `retired` или 404 → переключение на fallback.
 
-Инструмент run_python — запускать скрипты в sandbox (timeout 10s).
+**0.2. Fallback на каждый флаг**
+- В реестре — запасная для каждой.
+- `OpenRouterProvider`: 404 на model → fallback.
+- Распространить на ReAct (сейчас только в `Router._get_fallback`).
 
-Скиллы excel_processing, python_automation.
+**0.3. Frozen eval (эталонные наборы)**
+- `tests/evals/` — задачи + ожидаемые результаты + проверяемые критерии.
+- Датасеты:
+  - Bluefin manipulation (7 задач, `Longitude-Labs/bluefin-release`) — вход .xlsx → golden_output.
+  - Dados sujos em Excel (Kaggle, 10 000 строк) — массовая грязь.
+  - sales_dirty.xlsx (GitHub, 63 строки) — быстрый smoke-тест.
+  - SpreadsheetBench 2 — финальный сложный тест.
+  - BankerToolBench — 2–3 задачи для сложных сценариев.
+- Скрипт: `scripts/run_evals.py`.
+- Причина: 4.5% команд проверяют качество при смене модели → 8% «тихих сбоев».
 
-Тест на реальных файлах (5 Excel с «грязными» данными).
+**0.4. Мониторинг deprecations (отложено)**
+- `scripts/check_deprecations.py`, раз в неделю.
+- Парсит OpenAI / Anthropic / Google / OpenRouter `/models`.
+- Сравнивает с `models.yaml`, алерт при риске.
 
-🔴 Приоритет 2 — Тест автоматизации отчётности с нуля
-Вход: 3–5 Excel-файлов.
+---
 
-Задача: написать Python-скрипт для полного пайплайна.
+## 🎯 План на следующую сессию
 
-Ожидаемый результат: output/report.xlsx + графики.
+### 🔴 Этап A — Тест 3 новых моделей vs Nemotron
 
-Метрики: шаги, стоимость, работает ли без правок.
+1. Добавить в `main.py` флаги:
+   - `--cloud-north` → `cohere/north-mini-code:free`
+   - `--cloud-laguna-s` → `poolside/laguna-s-2.1:free`
+   - `--cloud-laguna-xs` → `poolside/laguna-xs-2.1:free`
+2. Одна задача (Excel-отчёт из PROJECT_MAP).
+3. Метрики: шаги, время, результат (✅/❌), зацикливания.
+4. Ограничение квоты: 50 запросов/день на free-модели.
+5. Сравнить с Nemotron Super/Ultra.
 
-🟡 Приоритет 3 — TUI на Textual
-6–8 этапов, 3–5 дней.
+### 🔴 Этап B — P0.1 + P0.2 (реестр + fallback)
 
-Замена веб-интерфейса на TUI.
+После теста — заполнить реестр по результатам.
 
-Панели: диалог, vault, статус-бар.
+### 🔴 Этап C — Приоритет 1 + 2
 
-Горячие клавиши, настройки моделей.
+**C.1. Формулы в отчётах**
+1. Добавить библиотеку `formulas` в `requirements.txt`.
+2. Расширить `write_excel` — параметр `formulas` (dict: ячейка → формула).
+3. Пересчёт формул после записи.
+4. Тесты.
 
-🟢 Средний приоритет
-Скиллы для фриланса (freelance_pricing, client_communication, project_process).
+**C.2. Логирование расходов ReAct**
+1. После `react.run(task)` в `main.py` — писать в `vault/memory/expenses/`.
+2. Проверка `daily_limit_usd` — до запуска ReAct.
+3. Исключить `expenses/` из RAG-поиска (`vault.search`).
 
-Портфолио (скриншоты, README).
+### 🟡 Этап D — P0.3 (eval)
 
-Очистка проекта (удалить output/test_*.bas, test_regex.py, test_react_debug.py, snapshot/).
+Скачать датасеты, прогнать агента, сравнить с эталоном.
 
-🔵 Долгосрочно
-Пуш на GitHub (когда Яндекс оживёт).
+### 🟢 Этап E — Средний приоритет
 
-Semantic search (Natasha/FAISS).
+- Обновить `pricing` в `config.yaml`.
+- Расширить `write_excel` — несколько листов.
+- Добавить `rapidfuzz` (опечатки) + `pandera` (валидация).
+- Очистка `output/`.
+- Починить `main.py` кракозябры.
+- Починить мёртвый блок в `WriteFileTool`.
 
-Мультиагентная архитектура (analyst, tester, developer).
+### 🔵 Долгосрочно
 
-Апгрейд VRAM → 14B–32B.
+- TUI на Textual.
+- Обрезка истории ReAct (экономия токенов).
+- Semantic search (Natasha/FAISS).
+- Мультиагентная архитектура.
+- Пуш на GitHub.
 
-📋 Команды для снимка сервера
-Скопируй вывод в новый чат:
+### 🟡 Приоритет 3 — VBA + Power Query
 
-powershell
+1. Установить `pyOpenVBA`.
+2. Инструменты: `read_vba`, `write_vba`, `read_powerquery`, `write_powerquery`.
+3. Обновить скилл `vba_analysis.md`.
+4. Тесты на `.xlsm`.
+
+---
+
+## 📋 Команды для снимка
+
+```powershell
 cd D:\Агент
 .venv\Scripts\activate
 
 # Git
-git log --oneline -10
+git --no-pager log --oneline -10
 git status
 
 # Структура
-Get-ChildItem -Recurse -File -Exclude *.pyc | Where-Object { $_.FullName -notmatch '\.venv|__pycache__|\.git\\|snapshot' } | Select-Object FullName
+Get-ChildItem -Recurse -File -Exclude *.pyc | Where-Object { $_.FullName -notmatch '\.venv|__pycache__|\.git\\|output\\' } | Select-Object FullName
 
 # Ключевые файлы
 Get-Content config.yaml
 Get-Content agent\router.py
 Get-Content agent\vault.py
-Get-Content agent\react\loop.py
-Get-Content main.py
+Get-Content agent\react\loop.py | Select-Object -First 100
+Get-Content main.py | Select-Object -First 50
 
 # Vault
 Get-ChildItem vault\memory\sessions\
-Get-ChildItem vault\memory\failures\ -ErrorAction SilentlyContinue
 Get-ChildItem vault\skills\
-
-# Ollama
-ollama list
-curl.exe http://127.0.0.1:11434/api/tags
 
 # Python
 python --version
-pip list
-🔑 Что важно помнить в новом чате
-Работаем по-русски, без прикрас.
-
-Пользователь — аналитик, цель — фриланс.
-
-Ноут — основной (3B), стационар — выходные (7B).
-
-PROJECT_MAP.md — актуальная карта, обновлять при изменениях.
-
-Vault — UTF-8, frontmatter, Obsidian.
-
-Приватность — критична, облако не видит память.
-
-Стиль: правки по одному файлу, проверка после каждого, коммит после фичи.
-
-Не гадать — просить вывод команд.
-
-5 облачных моделей: apodex, haiku, deepseek, grok, opus.
-
-Стриминг в обоих провайдерах — не менять на stream: False.
-
-ReAct запускается через /agent <задача>.
-
-Приоритет — Excel-стек.
-
-🚀 Быстрый старт в новом чате
-Скинь в первый пост:
-
-Эту карту (весь текст).
-
-Вывод команд (снимок сервера).
-
-Текущую задачу — что делаем.
-
-Я подхвачу с любого места.
-
-📌 Принципы работы
-Перед экспериментом — бэкап (копия D:\Агент\ без .venv).
-
-После фичи — коммит.
-
-Скидывай вывод — не гадаю.
-
-Файлы — UTF-8 без BOM.
-
-Читать UTF-8 в PowerShell 5.1 — python -c "print(open(..., encoding='utf-8').read())".
-
+pip list | Select-String "dumont|openpyxl|pandas|matplotlib|xlsxwriter"
 🎯 Целевые сценарии (для фриланса)
-1. Анализ VBA-макросов ✅ (готово)
+Анализ VBA-макросов ✅ (готово)
+
 Загрузка .bas файла.
 
 Поиск ошибок, рефакторинг, сохранение.
 
-5 облачных моделей.
+5+ облачных моделей.
 
-Стоимость: 0–55 ₽ за задачу.
+Продажа: 5 000–15 000 ₽.
 
-Продажа: 5 000–15 000 ₽ за проект.
+Автоматизация отчётности ⏳ (приоритет)
 
-2. Автоматизация отчётности ⏳ (приоритет)
 Вход: Excel-файлы с «грязными» данными.
 
-Задача: Python-скрипт для автоматизации.
-
-Технологии: pandas, openpyxl, schedule, matplotlib.
+Задача: готовая автоматизированная отчетность. Python-скрипт, квери, vba + красивый отчёт (Data + Pivot + Chart).
 
 Продажа: 30 000–100 000 ₽.
 
-3. Дашборды и BI ⏳ (план)
-Metabase, Superset, Power BI.
+Дашборды и BI ⏳ (план)
 
-Автоматическое обновление данных.
+Внедрение AI в бизнес-процессы ⏳ (план)
 
-Продажа: 50 000–200 000 ₽.
+🎯 Принципы работы
+Работаем по-русски, без прикрас.
 
-4. Внедрение AI в бизнес-процессы ⏳ (план)
-Кастомные агенты под задачи клиента.
+Пользователь — аналитик, цель — фриланс.
 
-Интеграция с CRM/ERP.
+Правки — по одному файлу. После каждой — проверка.
 
-Продажа: 100 000–300 000 ₽.
+Коммит — после логического блока, не после каждой мелочи.
+
+После коммита — git status. Если мусор — чистим.
+
+НЕ гадать. Если что-то не работает — просить вывод.
+
+PowerShell 5.1 — команды копировать по одной. Не блоком.
+
+Файлы — UTF-8 без BOM. Notepad → BOM → используем Python.
+
+При правке — сначала запросить содержимое, потом патч.
+
+Баги итерациями: критичные → серьёзные → косметика.
+
+После багов — тесты. После — новая функциональность. После — снова тесты.
+
+Не раздувать контекст. Патчи — «найти/заменить», не полными файлами.
+
+Проверка после патча: ast.parse + функциональный тест.
