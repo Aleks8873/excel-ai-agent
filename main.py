@@ -55,6 +55,24 @@ def main():
             "nvidia/nemotron-3-ultra-550b-a55b:free",
         )
     )
+    cloud_north = OpenRouterProvider(
+        model=os.getenv(
+            "CLOUD_MODEL_NORTH",
+            "cohere/north-mini-code:free",
+        )
+    )
+    cloud_laguna_s = OpenRouterProvider(
+        model=os.getenv(
+            "CLOUD_MODEL_LAGUNA_S",
+            "poolside/laguna-s-2.1:free",
+        )
+    )
+    cloud_laguna_xs = OpenRouterProvider(
+        model=os.getenv(
+            "CLOUD_MODEL_LAGUNA_XS",
+            "poolside/laguna-xs-2.1:free",
+        )
+    )
     # Дефолтное облако — то же, что CLOUD_MODEL, используется роутером для обычного чата
     cloud = cloud_default
 
@@ -64,8 +82,6 @@ def main():
 
     vault = ObsidianVault(root="vault")
     router = Router(local, cloud, config_path="config.yaml", vault=vault)
-    # Инструменты создаются на каждый /agent (зависит от --apply)
-        # Загружаем навыки из vault/skills/
     # Загружаем навыки из vault/skills/
     skills_all = vault.read_skills()
     if skills_all:
@@ -156,6 +172,15 @@ def main():
                 elif raw.startswith("--cloud-nemotron-ultra"):
                     cloud_variant = "nemotron-ultra"
                     raw = raw[22:].strip()
+                elif raw.startswith("--cloud-north"):
+                    cloud_variant = "north"
+                    raw = raw[13:].strip()
+                elif raw.startswith("--cloud-laguna-s"):
+                    cloud_variant = "laguna-s"
+                    raw = raw[16:].strip()
+                elif raw.startswith("--cloud-laguna-xs"):
+                    cloud_variant = "laguna-xs"
+                    raw = raw[17:].strip()
                 elif raw.startswith("--cloud-opus"):
                     cloud_variant = "opus"
                     raw = raw[12:].strip()
@@ -173,11 +198,14 @@ def main():
             task = raw
             if not task:
                 console.print(
-                    "[red]Использование: /agent [--apply] [--cloud[-good|-deepseek|-opus|-big]] <задача>\n"
+                    "[red]Использование: /agent [--apply] [--cloud[-good|-deepseek|-opus|-big|-north|-laguna-s|-laguna-xs]] <задача>\n"
                     "  --apply           — разрешить запись в output/\n"
                     "  --cloud-nemotron-super — Nemotron 3 Super 120B (бесплатно)\n"
                     "  --cloud-nemotron-ultra — Nemotron 3 Ultra 550B (бесплатно)\n"
-                    "  --cloud           — apodex-1.1-mini:free (бесплатно, может быть недоступна)\n"
+                    "  --cloud-north     — Cohere North Mini Code 30B (бесплатно)\n"
+                    "  --cloud-laguna-s  — Poolside Laguna S 118B (бесплатно)\n"
+                    "  --cloud-laguna-xs — Poolside Laguna XS 33B (бесплатно, до 31 окт 2026)\n"
+                    "  --cloud           — apodex-1.1-mini:free (МЁРТВАЯ, для истории)\n"
                     "  --cloud-good      — Claude Haiku 5.5 (~1.9 ₽)\n"
                     "  --cloud-deepseek  — DeepSeek V4.1 Flash (~1.6 ₽)\n"
                     "  --cloud-big       — Grok 4.20, 2M контекст (~1.7 ₽)\n"
@@ -208,6 +236,15 @@ def main():
             elif cloud_variant == "nemotron-ultra":
                 react_provider = cloud_nemotron_ultra
                 provider_label = f"облако ({cloud_nemotron_ultra.model})"
+            elif cloud_variant == "north":
+                react_provider = cloud_north
+                provider_label = f"облако ({cloud_north.model})"
+            elif cloud_variant == "laguna-s":
+                react_provider = cloud_laguna_s
+                provider_label = f"облако ({cloud_laguna_s.model})"
+            elif cloud_variant == "laguna-xs":
+                react_provider = cloud_laguna_xs
+                provider_label = f"облако ({cloud_laguna_xs.model})"
             elif cloud_variant == "good":
                 react_provider = cloud_good
                 provider_label = f"облако ({cloud_good.model})"
