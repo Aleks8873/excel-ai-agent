@@ -2,7 +2,7 @@
 
 **Обновлено:** 2026-10-17
 **Машина:** Стационар (C:\Агент) — сейчас, Ноут (D:\Агент) — основной
-**Git:** HEAD = `8629113`
+**Git:** HEAD = `1fbe4ef`
 **Remote:** не настроен (Яндекс лежит)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -184,7 +184,21 @@ D:\Агент
 - Ultra, North — reasoning + streaming = пустой content.
 - Laguna-s, Laguna-xs — upstream 429 (capacity Poolside).
 - local_7b — 5.5% суммы, только для отладки.
-- P0.2 проверен в бою: Ultra → fallback → Super → `final_answer` (но Super с fallback потеряла данные — нужен eval).
+- P0.2 проверен в бою: Ultra → fallback → Super → `final_answer`.
+
+**P0.3 — frozen eval (2026-10-17, коммит `d6b10b7`):**
+- `tests/evals/tasks/excel_report.json` — метаданные задачи (эталон суммы 3 964 406, допуск ±2%).
+- `tests/evals/tasks/excel_report.md` — человекочитаемое описание.
+- `scripts/run_evals.py` — прогон модели на задаче + 4 проверки: `file_exists`, `total_sum_matches`, `has_sheets`, `no_duplicate_managers`.
+- Фикс eval: загрузка `.env` + вывод `Final Answer` при ошибке (коммит `1fbe4ef`).
+- **Результат: Super прошла 4/4** (9 шагов, 283s, `final_answer`, сумма 3 905 785 = 98.5% эталона).
+- **eval — обязательный шаг перед сменой модели.**
+
+**Правило 18 ослаблено (2026-10-17):**
+- Было: «Для Excel-отчётов ОБЯЗАТЕЛЬНО `create_report`, НЕСКОЛЬКО РАЗ для срезов».
+- Стало: «`create_report` для pivot+chart, `write_excel` для доп. срезов (отдельный файл), не пытайся впихнуть три среза в один `create_report`».
+- Причина: Super застревала в размышлениях «три среза vs create_report», выдавала галлюцинации.
+- После ослабления: Super 4/4 на eval.
 
 ---
 
@@ -202,11 +216,12 @@ D:\Агент
 **Активные:**
 1. **ReAct не пишет расходы** — `vault/memory/expenses/` пуста от ReAct.
 2. **`daily_limit_usd` не проверяется** в ReAct (только в чате).
-3. **Super нестабильна** — без fallback 98.5% суммы, с fallback 11.8%. Не вызывает `create_report` при fallback. Нужен eval с проверкой суммы.
-4. **Ultra, North — reasoning + streaming = пустой content.** P0.2.2 не помог (OpenRouter не отдаёт reasoning в стриме для Ultra). Нужен non-streaming режим.
-5. **Laguna-s, Laguna-xs — upstream 429** (capacity Poolside). Retry из P0.2.1 не поймал (429 до стрима, в `raise_for_status`). Надо проверить.
-6. **Super падает на `writer.book`** (устаревший API pandas 2.x+). Правило в `excel_processing.md`.
-7. **`max_steps=15` не хватает Super** — поднять до 20 для free-моделей.
+3. **Ultra, North — reasoning + streaming = пустой content.** P0.2.2 не помог (OpenRouter не отдаёт reasoning в стриме для Ultra). Нужен non-streaming режим.
+4. **Laguna-s, Laguna-xs — upstream 429** (capacity Poolside). Retry из P0.2.1 не поймал (429 до стрима, в `raise_for_status`). Надо проверить.
+5. **Super падает на `writer.book`** (устаревший API pandas 2.x+). Правило в `excel_processing.md`.
+6. **`max_steps=15` в main.py не хватает Super** — в eval 20. Поднять до 20 в main.py для free-моделей.
+7. **Dumont возвращает `/app/` вместо `C:\\Агент\\`** — баг `dumont_report.py` (или Dumont CLI на Windows). Проверить, как формируется путь.
+8. **Super может врать в `Final Answer`** — eval ловит (4/4), но без eval — нет. Обязательный eval перед сменой модели.
 8. **`config.yaml` pricing устарел** — старые модели.
 9. **`expenses/` попадает в RAG-поиск** — лишний шум.
 10. **`output/` забит** старыми `.bas` и `.xlsx` (на ноуте; на стационаре — чисто).
@@ -318,9 +333,11 @@ D:\Агент
 2. Проверка `daily_limit_usd` — до запуска ReAct.
 3. Исключить `expenses/` из RAG-поиска (`vault.search`).
 
-### 🟡 Этап D — P0.3 (eval)
+### 🟡 Этап D — P0.3 (eval) — **done (2026-10-17)**
 
-Скачать датасеты, прогнать агента, сравнить с эталоном.
+- `tests/evals/` — создано, `scripts/run_evals.py` — работает.
+- Super 4/4 на `excel_report`.
+- **Расширение (позже):** скачать Bluefin manipulation (7 задач), Dados sujos (10 000 строк), sales_dirty.xlsx (63 строки), SpreadsheetBench 2, BankerToolBench (2–3 задачи).
 
 ### 🟢 Этап E — Средний приоритет
 
