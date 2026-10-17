@@ -225,9 +225,10 @@ def parse_react(text: str) -> ReActStep:
     if stripped.startswith("{"):
         # Несколько JSON подряд — берём первый, который парсится и содержит action/final_answer
         candidates = [stripped]
-        if "\n\n{" in stripped:
-            candidates = [c.strip() for c in stripped.split("\n\n{") if c.strip()]
-            candidates = [c if c.startswith("{") else "{" + c for c in candidates]
+        if "MODEL RAW:" in stripped or "\n\n{" in stripped:
+            parts = re.split(r"\n\s*MODEL RAW:\s*\n|\n\n+", stripped)
+            candidates = [c.strip() for c in parts if c.strip()]
+            candidates = [c for c in candidates if c.startswith("{")] or [stripped]
         obj = None
         for cand in candidates:
             try:

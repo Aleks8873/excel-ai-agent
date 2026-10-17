@@ -85,6 +85,21 @@ triggers:
 
 **Без этой очистки отчёт НЕВАЛИДЕН.** `create_report` не чистит — только форматирует.
 
+## Большие данные (> 30 строк)
+
+read_excel возвращает ТОЛЬКО превью (до max_rows). Если данных больше 30 строк — НЕ пытайся прочитать всё через read_excel (не выйдет).
+
+Правильно:
+1. run_python: df = pd.read_excel('sales_q1.xlsx', sheet_name='Q1') — читает всё.
+2. Очистка в том же run_python: strip, drop_duplicates, to_numeric, dropna.
+3. Промежуточный CSV: df.to_csv('output/clean.csv', index=False).
+4. write_excel — только для АГРЕГАТОВ (5–15 строк: сводка по менеджерам). Сырьё (100+ строк) в write_excel НЕ передавай — раздует контекст и сломает парсер.
+
+Пример агрегата для write_excel:
+    pivot = df.groupby('Менеджер', as_index=False)['Сумма'].sum()
+    print(pivot.to_dict('records'))  # 5-10 строк — вот это в write_excel
+
+
 ---
 
 ## Правила обработки данных (pandas)

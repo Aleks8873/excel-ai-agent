@@ -15,8 +15,10 @@ class ReadExcelTool(BaseTool):
 
     name = "read_excel"
     description = (
-        "Прочитать Excel-файл (.xlsx). Аргументы: path (строка), "
-        "sheet (опционально, имя листа), max_rows (опционально, по умолчанию 20)."
+        "Прочитать ПРЕВЬЮ Excel-файла (.xlsx): листы, заголовки, первые max_rows строк. "
+        "Аргументы: path (строка), sheet (опционально), max_rows (по умолчанию 20). "
+        "ВАЖНО: это превью, НЕ полные данные. Для полного чтения/обработки — run_python с pandas: "
+        "df = pd.read_excel('file.xlsx', sheet_name='Q1'). НЕ пытайся прочитать всё через read_excel."
     )
 
     def run(self, path: str = "", sheet: str = "", max_rows: int = 20, **_) -> ToolResult:
@@ -94,7 +96,10 @@ class WriteExcelTool(BaseTool):
     name = "write_excel"
     description = (
         "Записать данные в Excel. Аргументы: path (внутри output/), "
-        "data (список списков), sheet (опционально, по умолчанию 'Sheet1')."
+        "data (список списков), sheet (опционально, по умолчанию 'Sheet1'), "
+        "formulas (dict: ячейка → формула, напр. {\"B4\": \"=SUM(B2:B3)\"}), "
+        "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
+        "append (True — дописать лист в существующий файл, False — новый файл)."
     )
 
     def __init__(self, safe_dir: str = "output"):
@@ -108,6 +113,7 @@ class WriteExcelTool(BaseTool):
         sheet: str = "Sheet1",
         formulas: dict | None = None,
         formulas_mode: str = "values",
+        append: bool = False,
         **_,
     ) -> ToolResult:
         if not path:
@@ -146,9 +152,15 @@ class WriteExcelTool(BaseTool):
             )
 
         try:
-            wb = openpyxl.Workbook()
-            ws = wb.active
-            ws.title = sheet
+            if append and target.exists():
+                wb = openpyxl.load_workbook(target)
+                if sheet in wb.sheetnames:
+                    wb.remove(wb[sheet])
+                ws = wb.create_sheet(sheet)
+            else:
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = sheet
 
             for row in data:
                 if isinstance(row, (list, tuple)):
@@ -192,7 +204,8 @@ class WriteExcelTool(BaseTool):
                     )
                 recalc_info = f" (формулы записаны: {len(formulas)}, режим: keep — Excel пересчитает при открытии)"
 
-        return ToolResult(ok=True, content=f"Записано: {target}{recalc_info}")
+        mode_info = " (append)" if append and target.exists() else ""
+        return ToolResult(ok=True, content=f"Записано: {target}{mode_info}{recalc_info}")
 
     def _write_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
         """Записывает формулы в файл без пересчёта. Для режима keep."""
