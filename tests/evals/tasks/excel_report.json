@@ -1,0 +1,30 @@
+{
+  "id": "excel_report",
+  "description": "Единый отчёт по продажам за первое полугодие 2026",
+  "prompt": "Собери единый отчёт по продажам за первое полугодие 2026. Вход: sales_q1.xlsx (лист Q1), sales_q2.xlsx (листы Москва и СПб). Данные грязные: пропуски, дубли, разные форматы дат, числа строками, лишние пробелы, разный регистр категорий. Очисти, объедини, посчитай: (1) сумму продаж по менеджерам, (2) сумму по месяцам, (3) сумму по категориям. Финальный отчёт оформи красиво — с pivot-таблицей и графиком — в output/report.xlsx.",
+  "input_files": [
+    "sales_q1.xlsx",
+    "sales_q2.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/report.xlsx",
+    "total_sum": 3964406,
+    "total_sum_tolerance": 0.02,
+    "min_managers": 4,
+    "min_categories": 3,
+    "sheets_any_of": [
+      "Data",
+      "Pivot",
+      "Charts",
+      "По менеджерам",
+      "По месяцам",
+      "По категориям"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "total_sum_matches",
+    "has_sheets",
+    "no_duplicate_managers"
+  ]
+}

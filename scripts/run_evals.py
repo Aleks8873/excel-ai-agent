@@ -1,0 +1,249 @@
+"""Прогон frozen eval: задача → модель → проверка критериев.
+
+Использование:
+    python -m scripts.run_evals --model super
+    python -m scripts.run_evals --model super --task excel_report
+    python -m scripts.run_evals --model super --no-agent  # только проверка файла
+
+Проверяет:
+    - file_exists: output/report.xlsx существует
+    - total_sum_matches: сумма = 3964406 ± 2%
+    - has_sheets: есть листы (любые из Data/Pivot/Charts/По менеджерам/...)
+    - no_duplicate_managers: нет дублей менеджеров после strip+lower
+"""
+import argparse
+import json
+import re
+import sys
+from datetime import datetime
+from pathlib import Path
+
+# Корень проекта
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.models import ModelRegistry
+from agent.providers.ollama import OllamaProvider
+from agent.providers.openrouter import OpenRouterProvider
+from agent.tools import get_default_tools
+from agent.react.loop import ReActLoop
+
+
+def load_task(task_id: str) -> dict:
+    path = ROOT / "tests" / "evals" / "tasks" / f"{task_id}.json"
+    if not path.exists():
+        raise FileNotFoundError(f"Задача не найдена: {path}")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def build_provider(model_key: str, registry: ModelRegistry):
+    """Создаёт провайдер по ключу из реестра."""
+    m = registry.get(model_key)
+    provider_name = m.get("provider")
+    model_id = m["id"]
+    if provider_name == "ollama":
+        return OllamaProvider(model=model_id, timeout=180.0)
+    elif provider_name == "openrouter":
+        return OpenRouterProvider(model=model_id)
+    else:
+        raise ValueError(f"Неизвестный провайдер: {provider_name}")
+
+
+def check_file_exists(expected_path: str) -> tuple[bool, str]:
+    p = ROOT / expected_path
+    if p.exists():
+        return True, f"OK: {p} ({p.stat().st_size} bytes)"
+    return False, f"FAIL: файл не найден: {p}"
+
+
+def check_total_sum(expected_sum: int, tolerance: float) -> tuple[bool, str]:
+    """Читает output/report.xlsx, ищет все числовые значения, сравнивает сумму."""
+    import openpyxl
+    p = ROOT / "output" / "report.xlsx"
+    if not p.exists():
+        return False, "FAIL: output/report.xlsx не найден"
+
+    wb = openpyxl.load_workbook(p, data_only=True)
+    try:
+        # Ищем сумму во всех листах: все числа, которые могут быть суммой
+        candidates = []
+        for sheet in wb.sheetnames:
+            ws = wb[sheet]
+            for row in ws.iter_rows(values_only=True):
+                for cell in row:
+                    if isinstance(cell, (int, float)) and cell > 1000:
+                        candidates.append((sheet, cell))
+
+        # Берём максимальное число (обычно Total)
+        if not candidates:
+            return False, "FAIL: в файле нет чисел > 1000"
+
+        max_val = max(c for _, c in candidates)
+        low = expected_sum * (1 - tolerance)
+        high = expected_sum * (1 + tolerance)
+
+        if low <= max_val <= high:
+            return True, f"OK: max={max_val} (эталон {expected_sum} ±{tolerance*100:.0f}%)"
+        else:
+            return False, (
+                f"FAIL: max={max_val}, ожидалось {expected_sum} ±{tolerance*100:.0f}% "
+                f"({low:.0f}–{high:.0f}). Кандидаты: {candidates[:5]}"
+            )
+    finally:
+        wb.close()
+
+
+def check_has_sheets(expected_sheets: list[str]) -> tuple[bool, str]:
+    import openpyxl
+    p = ROOT / "output" / "report.xlsx"
+    if not p.exists():
+        return False, "FAIL: output/report.xlsx не найден"
+    wb = openpyxl.load_workbook(p, data_only=True)
+    try:
+        actual = wb.sheetnames
+        found = [s for s in expected_sheets if s in actual]
+        if found:
+            return True, f"OK: найдены листы {found} (всего: {actual})"
+        return False, f"FAIL: ни один из {expected_sheets} не найден. Есть: {actual}"
+    finally:
+        wb.close()
+
+
+def check_no_duplicate_managers() -> tuple[bool, str]:
+    """Проверяет, что в листе 'По менеджерам' или Pivot нет дублей после strip."""
+    import openpyxl
+    p = ROOT / "output" / "report.xlsx"
+    if not p.exists():
+        return False, "FAIL: output/report.xlsx не найден"
+
+    wb = openpyxl.load_workbook(p, data_only=True)
+    try:
+        # Ищем лист с менеджерами
+        target = None
+        for s in ("По менеджерам", "Pivot", "Data"):
+            if s in wb.sheetnames:
+                target = s
+                break
+        if target is None:
+            return False, "FAIL: нет листа с менеджерами"
+
+        ws = wb[target]
+        names = []
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            if row and row[0]:
+                name = str(row[0]).strip()
+                if name and name.lower() not in ("total", "итого", "менеджер"):
+                    names.append(name)
+
+        # Нормализация: strip + lower
+        normalized = [n.strip().lower() for n in names]
+        dupes = set(n for n in normalized if normalized.count(n) > 1)
+
+        if dupes:
+            return False, f"FAIL: дубли менеджеров (после strip): {dupes}. Все: {names}"
+        return True, f"OK: менеджеры без дублей: {names}"
+    finally:
+        wb.close()
+
+
+CHECKS = {
+    "file_exists": lambda exp: check_file_exists(exp["file_created"]),
+    "total_sum_matches": lambda exp: check_total_sum(
+        exp["total_sum"], exp.get("total_sum_tolerance", 0.02)
+    ),
+    "has_sheets": lambda exp: check_has_sheets(exp.get("sheets_any_of", [])),
+    "no_duplicate_managers": lambda exp: check_no_duplicate_managers(),
+}
+
+
+def run_checks(task: dict) -> dict:
+    """Прогоняет все проверки. Возвращает {check_name: (ok, message)}."""
+    expected = task["expected"]
+    results = {}
+    for check_name in task["checks"]:
+        fn = CHECKS.get(check_name)
+        if fn is None:
+            results[check_name] = (False, f"UNKNOWN CHECK: {check_name}")
+            continue
+        try:
+            results[check_name] = fn(expected)
+        except Exception as e:
+            results[check_name] = (False, f"ERROR: {type(e).__name__}: {e}")
+    return results
+
+
+def format_report(task: dict, model_key: str, results: dict, agent_result=None) -> str:
+    lines = []
+    lines.append(f"# Eval: {task['id']} — {model_key}\n")
+    lines.append(f"**Дата:** {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+    lines.append(f"**Модель:** {model_key}\n\n")
+
+    lines.append("## Критерии\n\n")
+    passed = 0
+    for name, (ok, msg) in results.items():
+        marker = "✅" if ok else "❌"
+        lines.append(f"- {marker} **{name}**: {msg}\n")
+        if ok:
+            passed += 1
+
+    total = len(results)
+    lines.append(f"\n**Итого: {passed}/{total}**\n")
+
+    if agent_result is not None:
+        lines.append("\n## Прогон агента\n\n")
+        lines.append(f"- Шагов: {agent_result.iterations}\n")
+        lines.append(f"- Время: {agent_result.elapsed_total:.1f}s\n")
+        lines.append(f"- Остановка: {agent_result.stopped_reason}\n")
+        lines.append(f"- Токенов: {agent_result.total_prompt_tokens}↑ {agent_result.total_completion_tokens}↓\n")
+        lines.append(f"- Модель (по факту): {agent_result.provider}/{agent_result.model}\n")
+
+    return "".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", default="super", help="Ключ модели из config/models.yaml")
+    parser.add_argument("--task", default="excel_report", help="ID задачи из tests/evals/tasks/")
+    parser.add_argument("--no-agent", action="store_true", help="Только проверить существующий файл, не запускать агент")
+    parser.add_argument("--apply", action="store_true", default=True, help="Разрешить запись (по умолчанию True)")
+    args = parser.parse_args()
+
+    registry = ModelRegistry(ROOT / "config" / "models.yaml")
+    task = load_task(args.task)
+
+    agent_result = None
+    if not args.no_agent:
+        print(f"[eval] Запуск {args.model} на задаче {args.task}...", flush=True)
+        provider = build_provider(args.model, registry)
+        tools = get_default_tools(allow_write=args.apply)
+        loop = ReActLoop(
+            provider=provider,
+            tools=tools,
+            max_steps=20,
+            verbose=False,
+            fallback_provider=(
+                build_provider(registry.fallback_for(args.model), registry)
+                if registry.fallback_for(args.model)
+                else None
+            ),
+        )
+        agent_result = loop.run(task["prompt"])
+
+    print(f"[eval] Проверка критериев...", flush=True)
+    results = run_checks(task)
+
+    report = format_report(task, args.model, results, agent_result)
+    ts = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    out_path = ROOT / "tests" / "evals" / "results" / f"{task['id']}_{args.model}_{ts}.md"
+    out_path.write_text(report, encoding="utf-8", newline="\n")
+    print(report)
+    print(f"\n[eval] Отчёт: {out_path}")
+
+    passed = sum(1 for ok, _ in results.values() if ok)
+    total = len(results)
+    sys.exit(0 if passed == total else 1)
+
+
+if __name__ == "__main__":
+    main()
