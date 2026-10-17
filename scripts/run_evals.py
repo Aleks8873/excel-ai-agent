@@ -23,6 +23,10 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+# Загружаем .env (OPENROUTER_API_KEY, LOCAL_MODEL, ...)
+from dotenv import load_dotenv
+load_dotenv(dotenv_path=ROOT / ".env")
+
 from agent.models import ModelRegistry
 from agent.providers.ollama import OllamaProvider
 from agent.providers.openrouter import OpenRouterProvider
