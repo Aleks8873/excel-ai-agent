@@ -274,10 +274,19 @@ class WriteExcelTool(BaseTool):
                 (s for s in wb.sheetnames if s.lower() == sheet.lower()), None
             )
             ws = wb[actual_sheet]
-            empty = [c for c in formulas if ws[c].value is None]
+            empty = []
+            errors = []
+            for c in formulas:
+                val = ws[c].value
+                if val is None:
+                    empty.append(c)
+                elif isinstance(val, str) and val.startswith("#"):
+                    errors.append(f"{c}={val}")
             wb.close()
             if empty:
                 return f"после пересчёта пустые значения в: {', '.join(empty)}"
+            if errors:
+                return f"ошибки формул: {', '.join(errors)}"
         except Exception as e:
             return f"проверка результата: {type(e).__name__}: {e}"
 
