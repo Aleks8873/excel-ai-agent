@@ -249,7 +249,10 @@ class CreateReportTool(BaseTool):
                 error=f"Dumont завершился без ошибок, но {xlsx_rel} не создан",
             )
 
+        # F.2: не включаем STDOUT Dumont в Observation — он может содержать
+        # POSIX-путь /app/... (Dumont CLI считает, что работает в контейнере).
+        # Модели нужен только реальный Windows-путь.
         return ToolResult(
             ok=True,
-            content=f"Отчёт создан: {xlsx_full}\n\n{content}",
+            content=f"Отчёт создан: {xlsx_full}",
         )

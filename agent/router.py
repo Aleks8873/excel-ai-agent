@@ -60,7 +60,7 @@ class Router:
 
     def _get_fallback(self, choice: str) -> BaseProvider:
         return self.cloud if choice == "local" else self.local
- 
+
     def _inject_memory(
         self,
         messages: list[Message],
@@ -93,7 +93,7 @@ class Router:
         system_msgs = [m for m in messages if m.role == "system"]
         non_system = [m for m in messages if m.role != "system"]
         return system_msgs + [memory_msg] + non_system
-    
+
     def _prepare_payload(
         self,
         messages: list[Message],
@@ -168,7 +168,7 @@ class Router:
                 f"${self.spent_today_usd:.4f} > ${self.daily_limit_usd:.4f}. "
                 f"Агент остановлен."
             )
-        
+
     def route_and_chat(
         self,
         messages: list[Message],

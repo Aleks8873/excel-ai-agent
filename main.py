@@ -229,7 +229,7 @@ def main():
             react = ReActLoop(
                 provider=react_provider,
                 tools=current_tools,
-                max_steps=15,
+                max_steps=20,
                 verbose=True,
                 extra_context=extra_context,
                 fallback_provider=react_fallback,

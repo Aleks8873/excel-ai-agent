@@ -236,9 +236,6 @@ class WriteFileTool(BaseTool):
                 content = extracted
 
         # Убираем префикс output/ или output\ если модель его добавила
-            
-
-        # Убираем префикс output/ или output\ если модель его добавила
         if path.lower().startswith("output/") or path.lower().startswith("output\\"):
             path = path[7:].lstrip("/\\")
 
