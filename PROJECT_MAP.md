@@ -1,8 +1,8 @@
 # 📋 Карта проекта: AI-агент с роутером
 
-**Обновлено:** 2026-10-17
+**Обновлено:** 2026-10-17 (вечер)
 **Машина:** Стационар (C:\Агент) — сейчас, Ноут (D:\Агент) — основной
-**Git:** HEAD = `1fbe4ef`
+**Git:** HEAD = `2c3775f`
 **Remote:** не настроен (Яндекс лежит)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -186,6 +186,46 @@ D:\Агент
 - local_7b — 5.5% суммы, только для отладки.
 - P0.2 проверен в бою: Ultra → fallback → Super → `final_answer`.
 
+**P0.2.2 — убран (2026-10-17, коммит `2c3775f`):**
+- Reasoning-fallback (`content = reasoning`) вредил Super (подставлял размышления вместо структурированного ответа).
+- Ultra/North он не спасал (всё равно `model_broken`).
+- Убран. Ultra/North → `model_broken` → fallback на Super (P0.2.3).
+
+
+**F — косметика (2026-10-17):**
+- F.1: `max_steps=20` в `main.py`.
+- F.2: убран STDOUT Dumont из Observation (мог содержать `/app/`).
+- F.3: убран мёртвый блок в `WriteFileTool`.
+- F.4: trailing whitespace в `router.py`.
+
+**Правило 20 + жёсткая очистка (2026-10-17, коммит `25cf206`):**
+- `vault/skills/excel_processing.md` — блок «Обязательная очистка (НЕ ПРОПУСКАТЬ)»: `strip()`, `drop_duplicates()`, `to_numeric`, `to_datetime(dayfirst=True)`, `dropna`.
+- `REACT_SYSTEM_PROMPT` — правило 20: «Перед агрегацией ОБЯЗАТЕЛЬНО почисти строковые колонки, проверь `nunique()` до и после».
+- `scripts/run_evals.py` — очистка `output/` перед прогоном (удаление `report.xlsx`, `clean_sales.csv`, `report_extra.xlsx`).
+- **Результат: Super 4/4** (8 шагов, 122s, `final_answer`, сумма 3 905 785).
+
+**P0.2.2 — убран (2026-10-17, коммит `2c3775f`):**
+- Reasoning-fallback (`content = reasoning`) вредил Super (подставлял размышления вместо структурированного ответа).
+- Ultra/North он не спасал (всё равно `model_broken`).
+- Убран. Ultra/North → `model_broken` → fallback на Super (P0.2.3).
+
+**P2 — расходы ReAct (2026-10-17, коммиты `277e971`, `90d74a7`):**
+- P2.1/P2.4: логирование расходов в `ReActLoop._log_expense()` (6 вызовов на все `return`). Работает и в CLI, и в eval.
+- P2.2: проверка `daily_limit_usd` до запуска ReAct (`main.py`).
+- P2.3: `expenses/` исключён из RAG (`vault.search`).
+
+**F — косметика (2026-10-17):**
+- F.1: `max_steps=20` в `main.py`.
+- F.2: убран STDOUT Dumont из Observation (мог содержать `/app/`).
+- F.3: убран мёртвый блок в `WriteFileTool`.
+- F.4: trailing whitespace в `router.py`.
+
+**Правило 20 + жёсткая очистка (2026-10-17, коммит `25cf206`):**
+- `vault/skills/excel_processing.md` — блок «Обязательная очистка (НЕ ПРОПУСКАТЬ)»: `strip()`, `drop_duplicates()`, `to_numeric`, `to_datetime(dayfirst=True)`, `dropna`.
+- `REACT_SYSTEM_PROMPT` — правило 20: «Перед агрегацией ОБЯЗАТЕЛЬНО почисти строковые колонки, проверь `nunique()` до и после».
+- `scripts/run_evals.py` — очистка `output/` перед прогоном (удаление `report.xlsx`, `clean_sales.csv`, `report_extra.xlsx`).
+- **Результат: Super 4/4** (8 шагов, 122s, `final_answer`, сумма 3 905 785).
+
 **P0.3 — frozen eval (2026-10-17, коммит `d6b10b7`):**
 - `tests/evals/tasks/excel_report.json` — метаданные задачи (эталон суммы 3 964 406, допуск ±2%).
 - `tests/evals/tasks/excel_report.md` — человекочитаемое описание.
@@ -216,12 +256,10 @@ D:\Агент
 **Активные:**
 1. **ReAct не пишет расходы** — `vault/memory/expenses/` пуста от ReAct.
 2. **`daily_limit_usd` не проверяется** в ReAct (только в чате).
-3. **Ultra, North — reasoning + streaming = пустой content.** P0.2.2 не помог (OpenRouter не отдаёт reasoning в стриме для Ultra). Нужен non-streaming режим.
-4. **Laguna-s, Laguna-xs — upstream 429** (capacity Poolside). Retry из P0.2.1 не поймал (429 до стрима, в `raise_for_status`). Надо проверить.
-5. **Super падает на `writer.book`** (устаревший API pandas 2.x+). Правило в `excel_processing.md`.
-6. **`max_steps=15` в main.py не хватает Super** — в eval 20. Поднять до 20 в main.py для free-моделей.
-7. **Dumont возвращает `/app/` вместо `C:\\Агент\\`** — баг `dumont_report.py` (или Dumont CLI на Windows). Проверить, как формируется путь.
-8. **Super может врать в `Final Answer`** — eval ловит (4/4), но без eval — нет. Обязательный eval перед сменой модели.
+3. **Ultra, North — reasoning + streaming = пустой content.** P0.2.2 убран (вредил Super, Ultra/North не спасал). Ultra/North → `model_broken` → fallback на Super (P0.2.3). Non-streaming для reasoning-моделей — отдельная задача (отложена).
+4. **Laguna-s, Laguna-xs — upstream 429** (capacity Poolside). Retry из P0.2.1 не поймал (429 до стрима, в `raise_for_status`). Отложено.
+5. **Dumont может писать `/app/` в STDOUT** (Dumont CLI считает, что в контейнере). F.2 убрал STDOUT из Observation, но модель может выдумать `/app/` в `Final Answer`. Защита — eval.
+6. **Super может врать в `Final Answer`** — eval ловит (4/4 при чистом output). Обязательный eval перед выдачей клиенту.
 8. **`config.yaml` pricing устарел** — старые модели.
 9. **`expenses/` попадает в RAG-поиск** — лишний шум.
 10. **`output/` забит** старыми `.bas` и `.xlsx` (на ноуте; на стационаре — чисто).
@@ -320,18 +358,17 @@ D:\Агент
 4. Super — `active`, Ultra/North — `risk` (reasoning), Laguna — `risk` (429), local_7b — `local`.
 5. Router: `retired` или 404 → fallback.
 
-### 🔴 Этап C — Приоритет 1 + 2
+### 🔴 Этап C — P1 (формулы) — **СЛЕДУЮЩИЙ**
 
-**C.1. Формулы в отчётах**
+**P2 — сделан (коммиты `277e971`, `90d74a7`).**
+
+**C.1. Формулы в отчётах (P1)**
 1. Добавить библиотеку `formulas` в `requirements.txt`.
 2. Расширить `write_excel` — параметр `formulas` (dict: ячейка → формула).
 3. Пересчёт формул после записи.
-4. Тесты.
+4. Тесты + eval.
 
-**C.2. Логирование расходов ReAct**
-1. После `react.run(task)` в `main.py` — писать в `vault/memory/expenses/`.
-2. Проверка `daily_limit_usd` — до запуска ReAct.
-3. Исключить `expenses/` из RAG-поиска (`vault.search`).
+**Причина:** клиентские отчёты с пересчётом — реальная ценность. Статичные числа — вчерашний день.
 
 ### 🟡 Этап D — P0.3 (eval) — **done (2026-10-17)**
 
