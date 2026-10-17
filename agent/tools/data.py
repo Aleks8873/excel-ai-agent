@@ -101,7 +101,14 @@ class WriteExcelTool(BaseTool):
         self.safe_dir = Path(safe_dir).resolve()
         self.safe_dir.mkdir(parents=True, exist_ok=True)
 
-    def run(self, path: str = "", data: list | None = None, sheet: str = "Sheet1", **_) -> ToolResult:
+    def run(
+        self,
+        path: str = "",
+        data: list | None = None,
+        sheet: str = "Sheet1",
+        formulas: dict | None = None,
+        **_,
+    ) -> ToolResult:
         if not path:
             return ToolResult(ok=False, content="", error="path не задан")
         if not data:
@@ -156,7 +163,97 @@ class WriteExcelTool(BaseTool):
                 ok=False, content="", error=f"Ошибка записи: {type(e).__name__}: {e}"
             )
 
-        return ToolResult(ok=True, content=f"Записано: {target}")
+        # Пересчёт формул, если переданы
+        recalc_info = ""
+        if formulas:
+            recalc_err = self._apply_formulas(target, sheet, formulas)
+            if recalc_err:
+                return ToolResult(
+                    ok=False,
+                    content=f"Файл записан, но пересчёт формул не удался: {recalc_err}",
+                    error=recalc_err,
+                )
+            recalc_info = f" (пересчитано формул: {len(formulas)})"
+
+        return ToolResult(ok=True, content=f"Записано: {target}{recalc_info}")
+
+    def _apply_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
+        """Записывает формулы в ячейки и пересчитывает книгу через formulas.
+
+        Возвращает None при успехе, строку с ошибкой при неудаче.
+        """
+        try:
+            import openpyxl
+            import formulas as fml
+        except ImportError as e:
+            return f"зависимость не установлена: {e}"
+
+        # 1. Открываем сохранённый файл и вписываем формулы
+        try:
+            wb = openpyxl.load_workbook(target)
+            actual_sheet = next(
+                (s for s in wb.sheetnames if s.lower() == sheet.lower()), None
+            )
+            if actual_sheet is None:
+                names = ", ".join(wb.sheetnames)
+                wb.close()
+                return f"лист '{sheet}' не найден (есть: {names})"
+            ws = wb[actual_sheet]
+            for cell_ref, formula in formulas.items():
+                if not isinstance(formula, str) or not formula.startswith("="):
+                    wb.close()
+                    return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
+                ws[cell_ref] = formula
+            wb.save(target)
+            wb.close()
+        except Exception as e:
+            return f"запись формул: {type(e).__name__}: {e}"
+
+        # 2. Пересчёт через formulas во временной директории
+        import shutil
+        import tempfile
+
+        try:
+            xl_model = fml.ExcelModel().loads(str(target)).finish()
+            xl_model.calculate()
+
+            with tempfile.TemporaryDirectory(prefix="xlsx_recalc_") as tmpdir:
+                xl_model.write(dirpath=tmpdir)
+
+                # formulas пишет файл с именем как у исходного (без учёта регистра пути)
+                written = None
+                for candidate in Path(tmpdir).glob("*.xlsx"):
+                    if candidate.name.upper() == target.name.upper():
+                        written = candidate
+                        break
+                if written is None:
+                    files = [p.name for p in Path(tmpdir).glob("*")]
+                    return f"formulas.write() не создал ожидаемый файл (в tmp: {files})"
+
+                shutil.copyfile(written, target)
+        except Exception as e:
+            return f"пересчёт formulas: {type(e).__name__}: {e}"
+
+        # 3. Проверка: значения не None
+        try:
+            wb = openpyxl.load_workbook(target, data_only=True)
+            actual_sheet = next(
+                (s for s in wb.sheetnames if s.lower() == sheet.lower()),
+                wb.sheetnames[0],
+            )
+            ws = wb[actual_sheet]
+            empty = []
+            for cell_ref in formulas:
+                val = ws[cell_ref].value
+                if val is None:
+                    empty.append(cell_ref)
+            wb.close()
+            if empty:
+                return f"после пересчёта пустые значения в: {', '.join(empty)}"
+        except Exception as e:
+            return f"проверка результата: {type(e).__name__}: {e}"
+
+        return None
 
 
 # ----------------------------------------------------------------- read_csv
