@@ -38,13 +38,6 @@ Thumbs.db
 # Vault — данные пользователя, не коммитим
 vault/memory/
 vault/.obsidian/
-# Output (              )
-output/
-
-# Output (              )
-output/
-
-#               
 # Output (тестовые файлы)
 output/
 
@@ -74,3 +67,6 @@ _test_*.py
 
 # Карты
 PROJECT_MAP_OLD.md
+
+# Результаты eval (артефакты прогонов)
+tests/evals/results/

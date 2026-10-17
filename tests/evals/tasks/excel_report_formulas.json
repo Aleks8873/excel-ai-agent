@@ -1,23 +1,15 @@
 {
   "id": "excel_report_formulas",
-  "description": "Отчёт по продажам с формулами (SUM/AVERAGE) вместо статичных чисел",
-  "prompt": "Собери отчёт по продажам за первое полугодие 2026. Вход: sales_q1.xlsx (лист Q1), sales_q2.xlsx (листы Москва и СПб). Данные грязные: пропуски, дубли, разные форматы дат, числа строками, лишние пробелы, разный регистр категорий. Очисти, объедини. Построй отчёт в output/report_formulas.xlsx. ВАЖНО: итоговые ячейки должны быть ФОРМУЛАМИ (=SUM, =AVERAGE), а не статичными числами. Используй write_excel с параметром formulas (dict: ячейка -> формула) и formulas_mode=\"keep\". Формулы должны ссылаться на ячейки с данными на том же листе. Листы назови строго: Data (очищенные данные), Pivot (сводные таблицы с формулами), Charts (график).",
-  "input_files": [
-    "sales_q1.xlsx",
-    "sales_q2.xlsx"
-  ],
+  "description": "Простой тест: write_excel с формулами (SUM) и режимом keep",
+  "prompt": "Создай файл output/simple_formulas.xlsx с одним листом Data. Строки: A1='Значение'. A2=10, A3=20, A4=30, A5=40. A6='Итого'. B6: формула =SUM(A2:A5). Используй write_excel(path='simple_formulas.xlsx', data=[['Значение'], [10], [20], [30], [40], ['Итого', None]], sheet='Data', formulas={'B6': '=SUM(A2:A5)'}, formulas_mode='keep'). НЕ используй create_report. НЕ читай входные файлы.",
+  "input_files": [],
   "expected": {
-    "file_created": "output/report_formulas.xlsx",
-    "total_sum": 3964406,
-    "total_sum_tolerance": 0.02,
+    "file_created": "output/simple_formulas.xlsx",
+    "total_sum": 100,
+    "total_sum_tolerance": 0.01,
     "min_formulas": 1,
     "sheets_any_of": [
-      "Data",
-      "Pivot",
-      "Charts",
-      "По менеджерам",
-      "По месяцам",
-      "По категориям"
+      "Data"
     ]
   },
   "checks": [

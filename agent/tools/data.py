@@ -182,10 +182,44 @@ class WriteExcelTool(BaseTool):
                         error=recalc_err,
                     )
                 recalc_info = f" (пересчитано формул: {len(formulas)}, режим: values)"
-            else:
-                recalc_info = f" (формулы записаны, режим: keep — Excel пересчитает при открытии)"
+            else:  # keep
+                write_err = self._write_formulas(target, sheet, formulas)
+                if write_err:
+                    return ToolResult(
+                        ok=False,
+                        content=f"Файл записан, но формулы не вписаны: {write_err}",
+                        error=write_err,
+                    )
+                recalc_info = f" (формулы записаны: {len(formulas)}, режим: keep — Excel пересчитает при открытии)"
 
         return ToolResult(ok=True, content=f"Записано: {target}{recalc_info}")
+
+    def _write_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
+        """Записывает формулы в файл без пересчёта. Для режима keep."""
+        try:
+            import openpyxl
+        except ImportError as e:
+            return f"зависимость не установлена: {e}"
+        try:
+            wb = openpyxl.load_workbook(target)
+            actual_sheet = next(
+                (s for s in wb.sheetnames if s.lower() == sheet.lower()), None
+            )
+            if actual_sheet is None:
+                names = ", ".join(wb.sheetnames)
+                wb.close()
+                return f"лист '{sheet}' не найден (есть: {names})"
+            ws = wb[actual_sheet]
+            for cell_ref, formula in formulas.items():
+                if not isinstance(formula, str) or not formula.startswith("="):
+                    wb.close()
+                    return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
+                ws[cell_ref] = formula
+            wb.save(target)
+            wb.close()
+            return None
+        except Exception as e:
+            return f"запись формул: {type(e).__name__}: {e}"
 
     def _apply_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
         """Пересчитывает формулы через formulas и заменяет их на значения.
