@@ -1,0 +1,90 @@
+# Реестр моделей. Смена модели = правка этого файла, не кода.
+# status: active | risk | retired
+# fallback: ключ другой модели (если эта недоступна)
+# deprecation_date: YYYY-MM-DD (если известно)
+
+models:
+  # ---------- Локальные ----------
+  local_3b:
+    id: qwen2.5-coder:3b-instruct
+    provider: ollama
+    status: active
+    flag: null
+  local_7b:
+    id: qwen2.5-coder:7b-instruct
+    provider: ollama
+    status: active
+    flag: null
+
+  # ---------- Облачные (free) ----------
+  super:
+    id: nvidia/nemotron-3-super-120b-a12b:free
+    provider: openrouter
+    status: active
+    flag: --cloud-nemotron-super
+    fallback: null
+    deprecation_date: null
+  ultra:
+    id: nvidia/nemotron-3-ultra-550b-a55b:free
+    provider: openrouter
+    status: risk
+    flag: --cloud-nemotron-ultra
+    fallback: super
+    note: "reasoning + streaming = пустой content"
+  north:
+    id: cohere/north-mini-code:free
+    provider: openrouter
+    status: risk
+    flag: --cloud-north
+    fallback: super
+    note: "reasoning + streaming = пустой content"
+  laguna_s:
+    id: poolside/laguna-s-2.1:free
+    provider: openrouter
+    status: risk
+    flag: --cloud-laguna-s
+    fallback: super
+    note: "upstream 429, capacity Poolside"
+  laguna_xs:
+    id: poolside/laguna-xs-2.1:free
+    provider: openrouter
+    status: risk
+    flag: --cloud-laguna-xs
+    fallback: super
+    note: "upstream 429, capacity Poolside, уходит 31.10.2026"
+    deprecation_date: "2026-10-31"
+
+  # ---------- Облачные (платные) ----------
+  good:
+    id: anthropic/claude-haiku-5.5
+    provider: openrouter
+    status: active
+    flag: --cloud-good
+    fallback: super
+  deepseek:
+    id: deepseek/deepseek-v4.1-flash
+    provider: openrouter
+    status: active
+    flag: --cloud-deepseek
+    fallback: super
+  big:
+    id: x-ai/grok-4.20
+    provider: openrouter
+    status: active
+    flag: --cloud-big
+    fallback: super
+  opus:
+    id: anthropic/claude-opus-5
+    provider: openrouter
+    status: active
+    flag: --cloud-opus
+    fallback: super
+
+  # ---------- Мёртвые ----------
+  default:
+    id: apodex/apodex-1.1-mini:free
+    provider: openrouter
+    status: retired
+    flag: --cloud
+    fallback: super
+    note: "МЁРТВАЯ. Оставлена для истории."

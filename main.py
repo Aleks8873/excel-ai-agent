@@ -14,6 +14,7 @@ from agent.router import Router
 from agent.vault import ObsidianVault
 from agent.tools import get_default_tools
 from agent.react.loop import ReActLoop
+from agent.models import ModelRegistry
 console = Console()
 
 SYSTEM_PROMPT = (
@@ -23,58 +24,25 @@ SYSTEM_PROMPT = (
 
 
 def main():
-    local_model = os.getenv("LOCAL_MODEL", "qwen2.5-coder:3b-instruct")
-    local_timeout = float(os.getenv("OLLAMA_TIMEOUT", "180"))
-    cloud_model = os.getenv("CLOUD_MODEL", "openrouter/free")
+    # Загружаем реестр моделей из config/models.yaml
+    registry = ModelRegistry("config/models.yaml")
 
+    local_timeout = float(os.getenv("OLLAMA_TIMEOUT", "180"))
+
+    # Локальный провайдер — из реестра (local_7b, при отсутствии — local_3b)
+    local_key = "local_7b" if "local_7b" in registry.models else "local_3b"
+    local_model = registry.model_id(local_key)
     local = OllamaProvider(model=local_model, timeout=local_timeout)
-    cloud_default = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL", "apodex/apodex-1.1-mini:free")
-    )
-    cloud_good = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_GOOD", "anthropic/claude-haiku-5.5")
-    )
-    cloud_big = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_BIG", "x-ai/grok-4.20")
-    )
-    cloud_deepseek = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_DEEPSEEK", "deepseek/deepseek-v4.1-flash")
-    )
-    cloud_opus = OpenRouterProvider(
-        model=os.getenv("CLOUD_MODEL_OPUS", "anthropic/claude-opus-5")
-    )
-    cloud_nemotron_super = OpenRouterProvider(
-        model=os.getenv(
-            "CLOUD_MODEL_NEMOTRON_SUPER",
-            "nvidia/nemotron-3-super-120b-a12b:free",
-        )
-    )
-    cloud_nemotron_ultra = OpenRouterProvider(
-        model=os.getenv(
-            "CLOUD_MODEL_NEMOTRON_ULTRA",
-            "nvidia/nemotron-3-ultra-550b-a55b:free",
-        )
-    )
-    cloud_north = OpenRouterProvider(
-        model=os.getenv(
-            "CLOUD_MODEL_NORTH",
-            "cohere/north-mini-code:free",
-        )
-    )
-    cloud_laguna_s = OpenRouterProvider(
-        model=os.getenv(
-            "CLOUD_MODEL_LAGUNA_S",
-            "poolside/laguna-s-2.1:free",
-        )
-    )
-    cloud_laguna_xs = OpenRouterProvider(
-        model=os.getenv(
-            "CLOUD_MODEL_LAGUNA_XS",
-            "poolside/laguna-xs-2.1:free",
-        )
-    )
-    # Дефолтное облако — то же, что CLOUD_MODEL, используется роутером для обычного чата
-    cloud = cloud_default
+
+    # Все облачные провайдеры — из реестра
+    providers: dict[str, OpenRouterProvider] = {}
+    for key, m in registry.models.items():
+        if m.get("provider") != "openrouter":
+            continue
+        providers[key] = OpenRouterProvider(model=m["id"])
+
+    # Дефолтное облако — для роутера (обычный чат)
+    cloud = providers.get("good") or next(iter(providers.values()))
 
     console.print("[dim]Проверяю провайдеров...[/]")
     console.print(f"  local  ({local.name}):   {'[green]OK[/]' if local.is_available() else '[red]нет[/]'}")
@@ -154,64 +122,59 @@ def main():
 
             # Разбираем флаги в любом порядке
             allow_write = False
-            cloud_variant = None  # None = локально; "default" | "good" | "big" | "nvidia" | "gemma"
+            cloud_key: str | None = None  # ключ модели в реестре (или None = локально)
 
-            while True:
-                if raw.startswith("--apply"):
-                    allow_write = True
-                    raw = raw[7:].strip()
-                elif raw.startswith("--cloud-deepseek"):
-                    cloud_variant = "deepseek"
-                    raw = raw[16:].strip()
-                elif raw.startswith("--cloud-good"):
-                    cloud_variant = "good"
-                    raw = raw[12:].strip()
-                elif raw.startswith("--cloud-nemotron-super"):
-                    cloud_variant = "nemotron-super"
-                    raw = raw[22:].strip()
-                elif raw.startswith("--cloud-nemotron-ultra"):
-                    cloud_variant = "nemotron-ultra"
-                    raw = raw[22:].strip()
-                elif raw.startswith("--cloud-north"):
-                    cloud_variant = "north"
-                    raw = raw[13:].strip()
-                elif raw.startswith("--cloud-laguna-s"):
-                    cloud_variant = "laguna-s"
-                    raw = raw[16:].strip()
-                elif raw.startswith("--cloud-laguna-xs"):
-                    cloud_variant = "laguna-xs"
-                    raw = raw[17:].strip()
-                elif raw.startswith("--cloud-opus"):
-                    cloud_variant = "opus"
-                    raw = raw[12:].strip()
-                elif raw.startswith("--cloud-big"):
-                    cloud_variant = "big"
-                    raw = raw[11:].strip()
-                elif raw.startswith("--cloud"):
-                    cloud_variant = "default"
-                    raw = raw[7:].strip()              
+            # Сначала --apply
+            if raw.startswith("--apply"):
+                allow_write = True
+                raw = raw[7:].strip()
+
+            # Потом --cloud-* — ищем точное совпадение по флагу из реестра
+            if raw.startswith("--cloud"):
+                # Извлекаем первый токен
+                flag = raw.split()[0] if raw else ""
+                matched = registry.by_flag(flag)
+                if matched is not None:
+                    cloud_key, m = matched
+                    raw = raw[len(flag):].strip()
+                    if m.get("status") == "retired":
+                        console.print(
+                            f"[yellow]Модель '{cloud_key}' помечена как retired "
+                            f"({m.get('note', '')}). Используем fallback.[/]"
+                        )
+                        fb = registry.fallback_for(cloud_key)
+                        if fb:
+                            cloud_key = fb
                 else:
-                    break
+                    console.print(
+                        f"[red]Флаг '{flag}' не найден в реестре моделей. "
+                        f"Проверь config/models.yaml.[/]"
+                    )
+                    continue
 
-            use_cloud = cloud_variant is not None
+            use_cloud = cloud_key is not None
 
             task = raw
             if not task:
-                console.print(
-                    "[red]Использование: /agent [--apply] [--cloud[-good|-deepseek|-opus|-big|-north|-laguna-s|-laguna-xs]] <задача>\n"
-                    "  --apply           — разрешить запись в output/\n"
-                    "  --cloud-nemotron-super — Nemotron 3 Super 120B (бесплатно)\n"
-                    "  --cloud-nemotron-ultra — Nemotron 3 Ultra 550B (бесплатно)\n"
-                    "  --cloud-north     — Cohere North Mini Code 30B (бесплатно)\n"
-                    "  --cloud-laguna-s  — Poolside Laguna S 118B (бесплатно)\n"
-                    "  --cloud-laguna-xs — Poolside Laguna XS 33B (бесплатно, до 31 окт 2026)\n"
-                    "  --cloud           — apodex-1.1-mini:free (МЁРТВАЯ, для истории)\n"
-                    "  --cloud-good      — Claude Haiku 5.5 (~1.9 ₽)\n"
-                    "  --cloud-deepseek  — DeepSeek V4.1 Flash (~1.6 ₽)\n"
-                    "  --cloud-big       — Grok 4.20, 2M контекст (~1.7 ₽)\n"
-                    "  --cloud-opus      — Claude Opus 5, максимум качества (~53 ₽)\n"
-                    "  (без флагов — локальная модель)[/]"
-                )
+                # Help-текст генерируется из реестра
+                lines = [
+                    "[red]Использование: /agent [--apply] [--cloud-<ключ>] <задача>\n",
+                    "  --apply  — разрешить запись в output/\n",
+                    "  Доступные --cloud-флаги (из config/models.yaml):\n",
+                ]
+                for key, m in registry.models.items():
+                    flag = m.get("flag")
+                    if not flag:
+                        continue
+                    status = m.get("status", "?")
+                    note = m.get("note", "")
+                    marker = " [red](retired)[/]" if status == "retired" else (
+                        " [yellow](risk)[/]" if status == "risk" else ""
+                    )
+                    suffix = f" — {note}" if note else ""
+                    lines.append(f"  {flag:<28} {m['id']}{marker}{suffix}\n")
+                lines.append("  (без флагов — локальная модель)[/]")
+                console.print("".join(lines))
                 continue
              # Собираем активные навыки по триггерам из задачи
             selected = vault.select_skills(task, skills_all)
@@ -229,49 +192,31 @@ def main():
             from agent.tools import get_default_tools as _get_tools
             current_tools = _get_tools(allow_write=allow_write)
 
-            # Выбираем провайдера
-            if cloud_variant == "nemotron-super":
-                react_provider = cloud_nemotron_super
-                provider_label = f"облако ({cloud_nemotron_super.model})"
-            elif cloud_variant == "nemotron-ultra":
-                react_provider = cloud_nemotron_ultra
-                provider_label = f"облако ({cloud_nemotron_ultra.model})"
-            elif cloud_variant == "north":
-                react_provider = cloud_north
-                provider_label = f"облако ({cloud_north.model})"
-            elif cloud_variant == "laguna-s":
-                react_provider = cloud_laguna_s
-                provider_label = f"облако ({cloud_laguna_s.model})"
-            elif cloud_variant == "laguna-xs":
-                react_provider = cloud_laguna_xs
-                provider_label = f"облако ({cloud_laguna_xs.model})"
-            elif cloud_variant == "good":
-                react_provider = cloud_good
-                provider_label = f"облако ({cloud_good.model})"
-            elif cloud_variant == "deepseek":
-                react_provider = cloud_deepseek
-                provider_label = f"облако ({cloud_deepseek.model})"
-            elif cloud_variant == "opus":
-                react_provider = cloud_opus
-                provider_label = f"облако ({cloud_opus.model})"
-            elif cloud_variant == "big":
-                react_provider = cloud_big
-                provider_label = f"облако ({cloud_big.model})"
-            elif cloud_variant == "default":
-                react_provider = cloud_default
-                provider_label = f"облако ({cloud_default.model})"
+            # Выбираем провайдера из реестра
+            if cloud_key is not None:
+                if cloud_key not in providers:
+                    console.print(
+                        f"[red]Модель '{cloud_key}' есть в реестре, но провайдер "
+                        f"не создан (provider != openrouter?).[/]"
+                    )
+                    continue
+                react_provider = providers[cloud_key]
+                provider_label = f"облако ({registry.model_id(cloud_key)})"
             else:
                 react_provider = local
                 provider_label = "локально"
 
-            # Создаём loop с актуальными навыками.
-            # Fallback: если основная модель — не Super, страхуемся Super.
-            # Если основная — Super, fallback не нужен (нечем страховать).
-            react_fallback = (
-                None
-                if react_provider is cloud_nemotron_super
-                else cloud_nemotron_super
-            )
+            # Fallback из реестра (для текущей модели)
+            fb_key = registry.fallback_for(cloud_key) if cloud_key else None
+            if fb_key and fb_key in providers:
+                react_fallback = providers[fb_key]
+            else:
+                # Дефолтный fallback — super, если он не сам текущий
+                react_fallback = (
+                    providers.get("super")
+                    if cloud_key != "super"
+                    else None
+                )
             react = ReActLoop(
                 provider=react_provider,
                 tools=current_tools,
