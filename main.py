@@ -206,6 +206,15 @@ def main():
                 react_provider = local
                 provider_label = "локально"
 
+            # P2.2: проверка дневного лимита ДО запуска ReAct
+            if router.spent_today_usd >= router.daily_limit_usd:
+                console.print(
+                    f"[red]Дневной лимит превышен: "
+                    f"${router.spent_today_usd:.4f} >= ${router.daily_limit_usd:.4f}. "
+                    f"ReAct не запущен. /cost — подробности.[/]\n"
+                )
+                continue
+
             # Fallback из реестра (для текущей модели)
             fb_key = registry.fallback_for(cloud_key) if cloud_key else None
             if fb_key and fb_key in providers:
@@ -235,6 +244,31 @@ def main():
                 react_result = react.run(task)
                 console.print(f"\n[bold green]Финальный ответ:[/]")
                 console.print(react_result.final_answer)
+
+                # P2.1: логируем расходы ReAct в vault/memory/expenses/
+                if react_result.total_prompt_tokens or react_result.total_completion_tokens:
+                    from datetime import date as _date
+                    _today = _date.today().isoformat()
+                    _exp_dir = Path("vault/memory/expenses")
+                    _exp_dir.mkdir(parents=True, exist_ok=True)
+                    _exp_path = _exp_dir / f"{_today}.md"
+                    _model = (
+                        f"{react_result.provider}/{react_result.model}"
+                        if react_result.model
+                        else "?"
+                    )
+                    _line = (
+                        f"- {_model} | "
+                        f"{react_result.total_prompt_tokens}↑ "
+                        f"{react_result.total_completion_tokens}↓ | "
+                        f"${react_result.total_cost_usd:.6f}\n"
+                    )
+                    if not _exp_path.exists():
+                        _exp_path.write_text(
+                            f"# Расходы за {_today}\n\n", encoding="utf-8"
+                        )
+                    with _exp_path.open("a", encoding="utf-8") as _f:
+                        _f.write(_line)
                 cost_str = (
                     f"${react_result.total_cost_usd:.4f}"
                     if react_result.total_cost_usd > 0

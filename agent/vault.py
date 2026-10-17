@@ -163,6 +163,10 @@ class ObsidianVault:
 
         results = []
         for path, meta, body in self.read_memory_files():
+            # Пропускаем expenses/ — это не память, а логи расходов
+            rel = str(path).replace("\\", "/")
+            if "/expenses/" in rel or rel.endswith("/expenses"):
+                continue
             body_low = body.lower()
             # Считаем сколько слов запроса встречается
             score = sum(1 for w in words if w in body_low)
