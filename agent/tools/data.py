@@ -107,6 +107,7 @@ class WriteExcelTool(BaseTool):
         data: list | None = None,
         sheet: str = "Sheet1",
         formulas: dict | None = None,
+        formulas_mode: str = "values",
         **_,
     ) -> ToolResult:
         if not path:
@@ -166,21 +167,34 @@ class WriteExcelTool(BaseTool):
         # Пересчёт формул, если переданы
         recalc_info = ""
         if formulas:
-            recalc_err = self._apply_formulas(target, sheet, formulas)
-            if recalc_err:
+            if formulas_mode not in ("values", "keep"):
                 return ToolResult(
                     ok=False,
-                    content=f"Файл записан, но пересчёт формул не удался: {recalc_err}",
-                    error=recalc_err,
+                    content="",
+                    error=f"formulas_mode={formulas_mode!r}, ожидалось 'values' или 'keep'",
                 )
-            recalc_info = f" (пересчитано формул: {len(formulas)})"
+            if formulas_mode == "values":
+                recalc_err = self._apply_formulas(target, sheet, formulas)
+                if recalc_err:
+                    return ToolResult(
+                        ok=False,
+                        content=f"Файл записан, но пересчёт формул не удался: {recalc_err}",
+                        error=recalc_err,
+                    )
+                recalc_info = f" (пересчитано формул: {len(formulas)}, режим: values)"
+            else:
+                recalc_info = f" (формулы записаны, режим: keep — Excel пересчитает при открытии)"
 
         return ToolResult(ok=True, content=f"Записано: {target}{recalc_info}")
 
     def _apply_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
-        """Записывает формулы в ячейки и пересчитывает книгу через formulas.
+        """Пересчитывает формулы через formulas и заменяет их на значения.
 
         Возвращает None при успехе, строку с ошибкой при неудаче.
+
+        formulas сам справляется с любым регистром листов и ссылок,
+        поэтому апперкейс не нужен. Ключи solution — всегда с именем листа
+        в верхнем регистре, значения — numpy-массив [[val]].
         """
         try:
             import openpyxl
@@ -188,7 +202,7 @@ class WriteExcelTool(BaseTool):
         except ImportError as e:
             return f"зависимость не установлена: {e}"
 
-        # 1. Открываем сохранённый файл и вписываем формулы
+        # --- 1. Запись формул ---------------------------------------------
         try:
             wb = openpyxl.load_workbook(target)
             actual_sheet = next(
@@ -209,44 +223,58 @@ class WriteExcelTool(BaseTool):
         except Exception as e:
             return f"запись формул: {type(e).__name__}: {e}"
 
-        # 2. Пересчёт через formulas во временной директории
-        import shutil
-        import tempfile
-
+        # --- 2. Пересчёт через formulas ----------------------------------
         try:
             xl_model = fml.ExcelModel().loads(str(target)).finish()
-            xl_model.calculate()
-
-            with tempfile.TemporaryDirectory(prefix="xlsx_recalc_") as tmpdir:
-                xl_model.write(dirpath=tmpdir)
-
-                # formulas пишет файл с именем как у исходного (без учёта регистра пути)
-                written = None
-                for candidate in Path(tmpdir).glob("*.xlsx"):
-                    if candidate.name.upper() == target.name.upper():
-                        written = candidate
-                        break
-                if written is None:
-                    files = [p.name for p in Path(tmpdir).glob("*")]
-                    return f"formulas.write() не создал ожидаемый файл (в tmp: {files})"
-
-                shutil.copyfile(written, target)
+            solution = xl_model.calculate()
         except Exception as e:
             return f"пересчёт formulas: {type(e).__name__}: {e}"
 
-        # 3. Проверка: значения не None
+        # --- 3. Достать значения -----------------------------------------
+        fname = target.name
+        sheet_upper = sheet.upper()
+        resolved: dict[str, object] = {}
+        for cell_ref in formulas:
+            key = f"'[{fname}]{sheet_upper}'!{cell_ref.upper()}"
+            if key not in solution:
+                return f"formulas не вернул ключ {key!r}"
+            raw = solution[key].value
+            try:
+                val = raw[0][0]
+            except (IndexError, TypeError):
+                return f"не удалось извлечь значение из {key!r}: {raw!r}"
+            # numpy scalar → python scalar
+            try:
+                val = val.item()
+            except AttributeError:
+                pass
+            resolved[cell_ref] = val
+
+        # --- 4. Замена формул на значения --------------------------------
+        try:
+            wb = openpyxl.load_workbook(target)
+            actual_sheet = next(
+                (s for s in wb.sheetnames if s.lower() == sheet.lower()), None
+            )
+            if actual_sheet is None:
+                wb.close()
+                return f"лист '{sheet}' потерян"
+            ws = wb[actual_sheet]
+            for cell_ref, val in resolved.items():
+                ws[cell_ref] = val
+            wb.save(target)
+            wb.close()
+        except Exception as e:
+            return f"замена формул на значения: {type(e).__name__}: {e}"
+
+        # --- 5. Проверка -------------------------------------------------
         try:
             wb = openpyxl.load_workbook(target, data_only=True)
             actual_sheet = next(
-                (s for s in wb.sheetnames if s.lower() == sheet.lower()),
-                wb.sheetnames[0],
+                (s for s in wb.sheetnames if s.lower() == sheet.lower()), None
             )
             ws = wb[actual_sheet]
-            empty = []
-            for cell_ref in formulas:
-                val = ws[cell_ref].value
-                if val is None:
-                    empty.append(cell_ref)
+            empty = [c for c in formulas if ws[c].value is None]
             wb.close()
             if empty:
                 return f"после пересчёта пустые значения в: {', '.join(empty)}"
