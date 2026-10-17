@@ -102,7 +102,6 @@ class OpenRouterProvider(BaseProvider):
 
         t0 = time.time()
         chunks: list[str] = []
-        reasoning_chunks: list[str] = []
         input_tokens = 0
         output_tokens = 0
         cost_usd = 0.0
@@ -148,7 +147,7 @@ class OpenRouterProvider(BaseProvider):
                         output_tokens = usage.get("completion_tokens", output_tokens)
                         cost_usd = float(usage.get("cost", cost_usd) or 0.0)
 
-                    # delta.content + delta.reasoning
+                    # delta.content
                     choices = data.get("choices") or []
                     if not choices:
                         continue
@@ -161,26 +160,9 @@ class OpenRouterProvider(BaseProvider):
                                 on_token(chunk)
                             except Exception:
                                 pass
-                    # Reasoning-модели (Ultra, North) отдают текст в отдельном поле
-                    reasoning = (
-                        delta.get("reasoning")
-                        or delta.get("reasoning_content")
-                        or ""
-                    )
-                    if reasoning:
-                        reasoning_chunks.append(reasoning)
 
         elapsed = time.time() - t0
         content = "".join(chunks)
-
-        # Reasoning-модели: content пустой, но reasoning есть → использовать reasoning
-        if not content and reasoning_chunks:
-            content = "".join(reasoning_chunks)
-            print(
-                f"[openrouter] content пуст, использую reasoning "
-                f"({len(content)} символов)",
-                flush=True,
-            )
 
         return LLMResponse(
             content=content,
