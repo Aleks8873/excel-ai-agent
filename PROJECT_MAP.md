@@ -1,8 +1,8 @@
 # 📋 Карта проекта: AI-агент с роутером
 
-**Обновлено:** 2026-10-16
-**Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — выходные
-**Git:** HEAD = `258abd5`
+**Обновлено:** 2026-10-17
+**Машина:** Стационар (C:\Агент) — сейчас, Ноут (D:\Агент) — основной
+**Git:** HEAD = `8629113`
 **Remote:** не настроен (Яндекс лежит)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -171,6 +171,21 @@ D:\Агент
 - `requirements.txt` перезаписан из UTF-16 LE (BOM+CRLF) в UTF-8 (LF). Коммит `258abd5`.
 - Мусор `PROJECT_SNAPSHOT.txt`, `snapshot.py` удалены.
 
+**P0.2 — устойчивость провайдера (2026-10-17, коммит `8629113`):**
+- `OpenRouterProvider.chat()`: retry на 429/5xx (3 попытки, backoff 1s→2s→4s, `Retry-After`).
+- `_chat_once()`: чтение `delta.reasoning` / `delta.reasoning_content`, fallback `content = reasoning`, если `content` пуст.
+- `ReActLoop`: `fallback_provider` — при `model_broken` (3 пустых подряд) переключение на Super.
+- `main.py`: для всех облачных моделей fallback = `cloud_nemotron_super`.
+- `REACT_SYSTEM_PROMPT`: правила 18-19 — обязательное использование `create_report`, честное сообщение, если недоступен.
+
+**Тест моделей (2026-10-17):**
+- 6 моделей прогнаны на задаче Excel-отчёта. Результаты: `tests/model_test_2026-10-17.md`.
+- **Super — единственная рабочая** (98.5% суммы без fallback).
+- Ultra, North — reasoning + streaming = пустой content.
+- Laguna-s, Laguna-xs — upstream 429 (capacity Poolside).
+- local_7b — 5.5% суммы, только для отладки.
+- P0.2 проверен в бою: Ultra → fallback → Super → `final_answer` (но Super с fallback потеряла данные — нужен eval).
+
 ---
 
 ## ⚠️ Известные проблемы
@@ -187,15 +202,18 @@ D:\Агент
 **Активные:**
 1. **ReAct не пишет расходы** — `vault/memory/expenses/` пуста от ReAct.
 2. **`daily_limit_usd` не проверяется** в ReAct (только в чате).
-3. **Nemotron Super/Ultra** — галлюцинируют, требуют `max_steps=15`.
-4. **`config.yaml` pricing устарел** — старые модели.
-5. **`expenses/` попадает в RAG-поиск** — лишний шум.
-6. **`output/` забит** старыми `.bas` и `.xlsx`.
-7. **`web/server.py`** — устаревший (заменяется на TUI).
-8. **PowerShell 5.1** — легко создать мусорный файл случайной командой.
-9. **`main.py` — комментарии-кракозябры** (двойной комментарий «Загружаем навыки», help-текст).
-10. **Мёртвый блок в `WriteFileTool`** (filesystem.py) — двойной комментарий.
-11. **`_get_fallback`** — лишний пробел в конце строки (косметика).
+3. **Super нестабильна** — без fallback 98.5% суммы, с fallback 11.8%. Не вызывает `create_report` при fallback. Нужен eval с проверкой суммы.
+4. **Ultra, North — reasoning + streaming = пустой content.** P0.2.2 не помог (OpenRouter не отдаёт reasoning в стриме для Ultra). Нужен non-streaming режим.
+5. **Laguna-s, Laguna-xs — upstream 429** (capacity Poolside). Retry из P0.2.1 не поймал (429 до стрима, в `raise_for_status`). Надо проверить.
+6. **Super падает на `writer.book`** (устаревший API pandas 2.x+). Правило в `excel_processing.md`.
+7. **`max_steps=15` не хватает Super** — поднять до 20 для free-моделей.
+8. **`config.yaml` pricing устарел** — старые модели.
+9. **`expenses/` попадает в RAG-поиск** — лишний шум.
+10. **`output/` забит** старыми `.bas` и `.xlsx` (на ноуте; на стационаре — чисто).
+11. **`web/server.py`** — устаревший (заменяется на TUI).
+12. **PowerShell 5.1** — легко создать мусорный файл случайной командой.
+13. **Мёртвый блок в `WriteFileTool`** (filesystem.py) — двойной комментарий.
+14. **`_get_fallback`** — лишний пробел в конце строки (косметика).
 
 ---
 
@@ -276,9 +294,16 @@ D:\Агент
 4. Ограничение квоты: 50 запросов/день на free-модели.
 5. Сравнить с Nemotron Super/Ultra.
 
-### 🔴 Этап B — P0.1 + P0.2 (реестр + fallback)
+### 🔴 Этап B — P0.1 (реестр моделей)
 
-После теста — заполнить реестр по результатам.
+**P0.2 — сделан (коммит `8629113`).**
+
+**P0.1 — следующий:**
+1. Создать `config/models.yaml` (или секцию `models:` в `config.yaml`).
+2. Поля: `id`, `provider`, `flag`, `deprecation_date`, `status`, `fallback`.
+3. Вынести model ID из `main.py`.
+4. Super — `active`, Ultra/North — `risk` (reasoning), Laguna — `risk` (429), local_7b — `local`.
+5. Router: `retired` или 404 → fallback.
 
 ### 🔴 Этап C — Приоритет 1 + 2
 
