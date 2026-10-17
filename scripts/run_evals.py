@@ -32,6 +32,7 @@ from agent.providers.ollama import OllamaProvider
 from agent.providers.openrouter import OpenRouterProvider
 from agent.tools import get_default_tools
 from agent.react.loop import ReActLoop
+from agent.vault import ObsidianVault
 
 
 def load_task(task_id: str) -> dict:
@@ -221,6 +222,7 @@ def main():
         print(f"[eval] Запуск {args.model} на задаче {args.task}...", flush=True)
         provider = build_provider(args.model, registry)
         tools = get_default_tools(allow_write=args.apply)
+        vault = ObsidianVault(root="vault")
         loop = ReActLoop(
             provider=provider,
             tools=tools,
@@ -231,6 +233,7 @@ def main():
                 if registry.fallback_for(args.model)
                 else None
             ),
+            vault=vault,
         )
         agent_result = loop.run(task["prompt"])
 

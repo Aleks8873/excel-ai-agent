@@ -112,10 +112,12 @@ class ReActLoop:
         extra_context: str = "",
         on_step: callable = None,
         fallback_provider: BaseProvider | None = None,
+        vault=None,
     ):
         self.provider = provider
         self.fallback_provider = fallback_provider
         self._fallback_used = False
+        self.vault = vault
         self.tools = tools
         self.max_steps = max_steps
         self.verbose = verbose
@@ -137,6 +139,37 @@ class ReActLoop:
             )
         return base
     
+    def _log_expense(self, result: "ReActResult") -> None:
+        """P2.4: пишет расход в vault/memory/expenses/YYYY-MM-DD.md."""
+        if not self.vault:
+            return
+        if not (result.total_prompt_tokens or result.total_completion_tokens):
+            return
+        try:
+            from datetime import date
+            exp_dir = self.vault.root / "memory" / "expenses"
+            exp_dir.mkdir(parents=True, exist_ok=True)
+            today = date.today().isoformat()
+            path = exp_dir / f"{today}.md"
+            model = (
+                f"{result.provider}/{result.model}"
+                if result.model
+                else "?"
+            )
+            line = (
+                f"- {model} | "
+                f"{result.total_prompt_tokens}↑ "
+                f"{result.total_completion_tokens}↓ | "
+                f"${result.total_cost_usd:.6f}\n"
+            )
+            if not path.exists():
+                path.write_text(f"# Расходы за {today}\n\n", encoding="utf-8")
+            with path.open("a", encoding="utf-8") as f:
+                f.write(line)
+        except Exception as e:
+            if self.verbose:
+                print(f"[expense] ошибка записи: {type(e).__name__}: {e}")
+
     def _log(self, *args):
         if self.verbose:
             print(*args)
@@ -269,6 +302,7 @@ class ReActLoop:
                 result.final_answer = f"Ошибка провайдера: {type(e).__name__}: {e}"
                 self._log(f"[ERROR] {result.final_answer}")
                 result.elapsed_total = time.time() - t_start
+                self._log_expense(result)
                 return result
 
             result.total_prompt_tokens += response.input_tokens
@@ -323,6 +357,7 @@ class ReActLoop:
                     self._log(f"[STOP] {result.final_answer}")
                     self._emit("final", {"answer": result.final_answer})
                     result.elapsed_total = time.time() - t_start
+                    self._log_expense(result)
                     return result
 
                 messages.append(Message(role="assistant", content=raw or "(пусто)"))
@@ -381,6 +416,7 @@ class ReActLoop:
                 self._log(f"[FINAL] {result.final_answer[:500]}")
                 self._emit("final", {"answer": result.final_answer})
                 result.elapsed_total = time.time() - t_start
+                self._log_expense(result)
                 return result
             if step.is_action:
                 # Дополнительная защита: если write_file 3 раза подряд — стоп
@@ -394,6 +430,7 @@ class ReActLoop:
                         self._log(f"[LOOP] {result.final_answer}")
                         self._emit("final", {"answer": result.final_answer})
                         result.elapsed_total = time.time() - t_start
+                        self._log_expense(result)
                         return result
             if step.is_action:
                 # Защита от зацикливания: одинаковый action + input → стоп
@@ -407,6 +444,7 @@ class ReActLoop:
                     self._log(f"[LOOP] {result.final_answer}")
                     self._emit("final", {"answer": result.final_answer})
                     result.elapsed_total = time.time() - t_start
+                    self._log_expense(result)
                     return result
                 last_actions.append(action_key)
 
@@ -445,4 +483,5 @@ class ReActLoop:
         )
         self._log(f"[STOP] {result.final_answer}")
         result.elapsed_total = time.time() - t_start
+        self._log_expense(result)
         return result
