@@ -264,13 +264,21 @@ def main():
                 react_provider = local
                 provider_label = "локально"
 
-            # Создаём loop с актуальными навыками
+            # Создаём loop с актуальными навыками.
+            # Fallback: если основная модель — не Super, страхуемся Super.
+            # Если основная — Super, fallback не нужен (нечем страховать).
+            react_fallback = (
+                None
+                if react_provider is cloud_nemotron_super
+                else cloud_nemotron_super
+            )
             react = ReActLoop(
                 provider=react_provider,
                 tools=current_tools,
                 max_steps=15,
                 verbose=True,
                 extra_context=extra_context,
+                fallback_provider=react_fallback,
             )
 
             if allow_write:

@@ -35,11 +35,56 @@ class OpenRouterProvider(BaseProvider):
             print(f"[openrouter] is_available упал: {type(e).__name__}: {e}")
             return False
 
+    # ---------- Retry-логика (429, 5xx) ----------
+
+    RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+    MAX_ATTEMPTS = 3
+
+    @staticmethod
+    def _retry_after(resp: httpx.Response) -> float | None:
+        """Парсит Retry-After (секунды) из заголовков. None если нет."""
+        raw = resp.headers.get("retry-after") or resp.headers.get("Retry-After")
+        if not raw:
+            return None
+        try:
+            return float(raw.strip())
+        except (TypeError, ValueError):
+            return None
+
     def chat(
         self,
         messages: list[Message],
         on_token=None,
     ) -> LLMResponse:
+        """Отправляет запрос с retry на 429/5xx. 3 попытки, backoff 1s→2s→4s."""
+        last_exc: Exception | None = None
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            try:
+                return self._chat_once(messages, on_token=on_token)
+            except httpx.HTTPStatusError as e:
+                status = e.response.status_code
+                if status not in self.RETRYABLE_STATUS or attempt == self.MAX_ATTEMPTS:
+                    raise
+                wait = self._retry_after(e.response) or (2 ** (attempt - 1))
+                print(
+                    f"[openrouter] {status} на попытке {attempt}/{self.MAX_ATTEMPTS}, "
+                    f"жду {wait:.1f}s",
+                    flush=True,
+                )
+                last_exc = e
+                time.sleep(wait)
+
+        # Теоретически недостижимо: либо вернули, либо raise внутри цикла
+        if last_exc is not None:
+            raise last_exc
+        raise RuntimeError("retry loop exhausted без исключения")
+
+    def _chat_once(
+        self,
+        messages: list[Message],
+        on_token=None,
+    ) -> LLMResponse:
+        """Одна попытка запроса (без retry)."""
         if not self.api_key:
             raise RuntimeError("OPENROUTER_API_KEY не задан")
 
@@ -57,6 +102,7 @@ class OpenRouterProvider(BaseProvider):
 
         t0 = time.time()
         chunks: list[str] = []
+        reasoning_chunks: list[str] = []
         input_tokens = 0
         output_tokens = 0
         cost_usd = 0.0
@@ -102,12 +148,12 @@ class OpenRouterProvider(BaseProvider):
                         output_tokens = usage.get("completion_tokens", output_tokens)
                         cost_usd = float(usage.get("cost", cost_usd) or 0.0)
 
-                    # delta.content
+                    # delta.content + delta.reasoning
                     choices = data.get("choices") or []
                     if not choices:
                         continue
                     delta = choices[0].get("delta") or {}
-                    chunk = delta.get("content", "")
+                    chunk = delta.get("content") or ""
                     if chunk:
                         chunks.append(chunk)
                         if on_token is not None:
@@ -115,9 +161,26 @@ class OpenRouterProvider(BaseProvider):
                                 on_token(chunk)
                             except Exception:
                                 pass
+                    # Reasoning-модели (Ultra, North) отдают текст в отдельном поле
+                    reasoning = (
+                        delta.get("reasoning")
+                        or delta.get("reasoning_content")
+                        or ""
+                    )
+                    if reasoning:
+                        reasoning_chunks.append(reasoning)
 
         elapsed = time.time() - t0
         content = "".join(chunks)
+
+        # Reasoning-модели: content пустой, но reasoning есть → использовать reasoning
+        if not content and reasoning_chunks:
+            content = "".join(reasoning_chunks)
+            print(
+                f"[openrouter] content пуст, использую reasoning "
+                f"({len(content)} символов)",
+                flush=True,
+            )
 
         return LLMResponse(
             content=content,

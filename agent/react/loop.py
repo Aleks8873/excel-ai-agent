@@ -105,8 +105,11 @@ class ReActLoop:
         verbose: bool = True,
         extra_context: str = "",
         on_step: callable = None,
+        fallback_provider: BaseProvider | None = None,
     ):
         self.provider = provider
+        self.fallback_provider = fallback_provider
+        self._fallback_used = False
         self.tools = tools
         self.max_steps = max_steps
         self.verbose = verbose
@@ -283,8 +286,29 @@ class ReActLoop:
                 )
                 self._log(f"[EMPTY] Пустой ответ модели (подряд: {empty_count})")
 
-                # Если 3 пустых подряд — модель сломалась, стоп
+                # Если 3 пустых подряд — модель сломалась
                 if empty_count >= 3:
+                    # Пробуем fallback, если он есть и ещё не использован
+                    if self.fallback_provider is not None and not self._fallback_used:
+                        self._log(
+                            f"[FALLBACK] {self.provider.name} сломался (пустой ответ), "
+                            f"переключаюсь на {self.fallback_provider.name}"
+                        )
+                        self.provider = self.fallback_provider
+                        self._fallback_used = True
+                        # Сбрасываем историю пустых шагов, чтобы счётчик не сработал снова
+                        result.steps = result.steps[:-3] if len(result.steps) >= 3 else []
+                        messages.append(Message(
+                            role="user",
+                            content=(
+                                "Предыдущая модель не смогла ответить (пустые ответы). "
+                                "Ты — запасная модель. Продолжи задачу: думай через "
+                                "Thought + Action + Action Input, или дай Final Answer."
+                            ),
+                        ))
+                        continue
+
+                    # Fallback уже был или его нет — стоп
                     result.stopped_reason = "model_broken"
                     result.final_answer = (
                         f"Модель {result.model} вернула пустой ответ "
