@@ -70,6 +70,22 @@ triggers:
 **Когда `create_report` не подходит:**
 - Нужна только **одна таблица** без pivot и графика → `write_excel`.
 - Клиент просит **несколько отдельных листов** без pivot → `write_excel` несколько раз.
+## Обязательная очистка (НЕ ПРОПУСКАТЬ)
+
+**Перед любым groupby / pivot_table / create_report — обязательно:**
+
+1. `df[col] = df[col].astype(str).str.strip()` — для `Менеджер`, `Категория`, `Город`, `Manager`, `Category`, `Region`.
+2. `df[col] = df[col].str.lower().str.strip()` — для категорий (единый регистр).
+3. `df = df.drop_duplicates()` — дубли.
+4. `pd.to_numeric(df["Сумма"], errors="coerce")` — числа.
+5. `pd.to_datetime(df["Дата"], errors="coerce", dayfirst=True)` — даты (русский формат).
+6. `df = df.dropna(subset=["Менеджер", "Сумма"])` — пропуски в ключевых.
+
+**Проверка:** `df['Менеджер'].nunique()` до и после. Если было `'  Иванов  '` и `'Иванов'` — после strip их станет **1**, а не 2.
+
+**Без этой очистки отчёт НЕВАЛИДЕН.** `create_report` не чистит — только форматирует.
+
+---
 
 ## Правила обработки данных (pandas)
 

@@ -218,7 +218,13 @@ def main():
     task = load_task(args.task)
 
     agent_result = None
+    # Перед запуском агента — очистить output от прошлых результатов
     if not args.no_agent:
+        for f in ("report.xlsx", "clean_sales.csv", "cleaned_sales.csv", "report_extra.xlsx"):
+            p = ROOT / "output" / f
+            if p.exists():
+                p.unlink()
+                print(f"[eval] Удалён старый {p.name}", flush=True)
         print(f"[eval] Запуск {args.model} на задаче {args.task}...", flush=True)
         provider = build_provider(args.model, registry)
         tools = get_default_tools(allow_write=args.apply)
