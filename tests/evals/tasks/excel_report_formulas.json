@@ -1,0 +1,29 @@
+{
+  "id": "excel_report_formulas",
+  "description": "Отчёт по продажам с формулами (SUM/AVERAGE) вместо статичных чисел",
+  "prompt": "Собери отчёт по продажам за первое полугодие 2026. Вход: sales_q1.xlsx (лист Q1), sales_q2.xlsx (листы Москва и СПб). Данные грязные: пропуски, дубли, разные форматы дат, числа строками, лишние пробелы, разный регистр категорий. Очисти, объедини. Построй отчёт в output/report_formulas.xlsx. ВАЖНО: итоговые ячейки должны быть ФОРМУЛАМИ (=SUM, =AVERAGE), а не статичными числами. Используй write_excel с параметром formulas (dict: ячейка -> формула) и formulas_mode=\"keep\". Формулы должны ссылаться на ячейки с данными на том же листе. Листы назови строго: Data (очищенные данные), Pivot (сводные таблицы с формулами), Charts (график).",
+  "input_files": [
+    "sales_q1.xlsx",
+    "sales_q2.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/report_formulas.xlsx",
+    "total_sum": 3964406,
+    "total_sum_tolerance": 0.02,
+    "min_formulas": 1,
+    "sheets_any_of": [
+      "Data",
+      "Pivot",
+      "Charts",
+      "По менеджерам",
+      "По месяцам",
+      "По категориям"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "has_sheets",
+    "formulas_present",
+    "formulas_resolved"
+  ]
+}

@@ -223,40 +223,53 @@ def parse_react(text: str) -> ReActStep:
         stripped = re.sub(r"\s*```$", "", stripped)
         stripped = stripped.strip()
     if stripped.startswith("{"):
-        try:
-            obj = json.loads(stripped)
-            if isinstance(obj, dict):
-                # Thought
-                for k in ("Thought", "thought"):
-                    if k in obj:
-                        step.thought = str(obj[k]).strip()
+        # Несколько JSON подряд — берём первый, который парсится и содержит action/final_answer
+        candidates = [stripped]
+        if "\n\n{" in stripped:
+            candidates = [c.strip() for c in stripped.split("\n\n{") if c.strip()]
+            candidates = [c if c.startswith("{") else "{" + c for c in candidates]
+        obj = None
+        for cand in candidates:
+            try:
+                parsed = json.loads(cand)
+                if isinstance(parsed, dict):
+                    if any(k in parsed for k in ("Action", "action", "Final Answer", "final_answer", "final")):
+                        obj = parsed
                         break
-                # Final Answer
-                for k in ("Final Answer", "final_answer", "final"):
-                    if k in obj:
-                        step.final_answer = str(obj[k]).strip()
-                        return step
-                # Action + Action Input
-                action = None
-                for k in ("Action", "action"):
-                    if k in obj:
-                        action = str(obj[k]).strip()
-                        break
-                if action:
-                    step.action = action
-                    for k in ("Action Input", "action_input", "actionInput"):
-                        if k in obj:
-                            ai = obj[k]
-                            if isinstance(ai, dict):
-                                step.action_input = _clean_keys(ai)
-                            elif isinstance(ai, str):
-                                step.action_input = _parse_action_input(ai)
-                            else:
-                                step.action_input = {"_raw": str(ai)}
-                            break
+                    if obj is None:
+                        obj = parsed
+            except json.JSONDecodeError:
+                continue
+        if obj is not None:
+            # Thought
+            for k in ("Thought", "thought"):
+                if k in obj:
+                    step.thought = str(obj[k]).strip()
+                    break
+            # Final Answer
+            for k in ("Final Answer", "final_answer", "final"):
+                if k in obj:
+                    step.final_answer = str(obj[k]).strip()
                     return step
-        except json.JSONDecodeError:
-            pass
+            # Action + Action Input
+            action = None
+            for k in ("Action", "action"):
+                if k in obj:
+                    action = str(obj[k]).strip()
+                    break
+            if action:
+                step.action = action
+                for k in ("Action Input", "action_input", "actionInput"):
+                    if k in obj:
+                        ai = obj[k]
+                        if isinstance(ai, dict):
+                            step.action_input = _clean_keys(ai)
+                        elif isinstance(ai, str):
+                            step.action_input = _parse_action_input(ai)
+                        else:
+                            step.action_input = {"_raw": str(ai)}
+                        break
+                return step
 
     # --- Text-формат (Thought/Action/Action Input) ---
     # Thought

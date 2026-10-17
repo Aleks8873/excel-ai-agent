@@ -62,12 +62,12 @@ def check_file_exists(expected_path: str) -> tuple[bool, str]:
     return False, f"FAIL: файл не найден: {p}"
 
 
-def check_total_sum(expected_sum: int, tolerance: float) -> tuple[bool, str]:
-    """Читает output/report.xlsx, ищет все числовые значения, сравнивает сумму."""
+def check_total_sum(report_path: str, expected_sum: int, tolerance: float) -> tuple[bool, str]:
+    """Читает report_path, ищет все числовые значения, сравнивает сумму."""
     import openpyxl
-    p = ROOT / "output" / "report.xlsx"
+    p = ROOT / report_path
     if not p.exists():
-        return False, "FAIL: output/report.xlsx не найден"
+        return False, f"FAIL: {report_path} не найден"
 
     wb = openpyxl.load_workbook(p, data_only=True)
     try:
@@ -99,11 +99,11 @@ def check_total_sum(expected_sum: int, tolerance: float) -> tuple[bool, str]:
         wb.close()
 
 
-def check_has_sheets(expected_sheets: list[str]) -> tuple[bool, str]:
+def check_has_sheets(report_path: str, expected_sheets: list[str]) -> tuple[bool, str]:
     import openpyxl
-    p = ROOT / "output" / "report.xlsx"
+    p = ROOT / report_path
     if not p.exists():
-        return False, "FAIL: output/report.xlsx не найден"
+        return False, f"FAIL: {report_path} не найден"
     wb = openpyxl.load_workbook(p, data_only=True)
     try:
         actual = wb.sheetnames
@@ -115,12 +115,12 @@ def check_has_sheets(expected_sheets: list[str]) -> tuple[bool, str]:
         wb.close()
 
 
-def check_no_duplicate_managers() -> tuple[bool, str]:
+def check_no_duplicate_managers(report_path: str) -> tuple[bool, str]:
     """Проверяет, что в листе 'По менеджерам' или Pivot нет дублей после strip."""
     import openpyxl
-    p = ROOT / "output" / "report.xlsx"
+    p = ROOT / report_path
     if not p.exists():
-        return False, "FAIL: output/report.xlsx не найден"
+        return False, f"FAIL: {report_path} не найден"
 
     wb = openpyxl.load_workbook(p, data_only=True)
     try:
@@ -151,20 +151,110 @@ def check_no_duplicate_managers() -> tuple[bool, str]:
     finally:
         wb.close()
 
+        
+def _find_formula_cells(report_path: Path) -> list[tuple[str, str, str]]:
+    """Возвращает [(sheet, cell, formula_str), ...] для всех ячеек с формулами."""
+    import openpyxl
+    wb = openpyxl.load_workbook(report_path, data_only=False)
+    found = []
+    try:
+        for sheet in wb.sheetnames:
+            ws = wb[sheet]
+            for row in ws.iter_rows():
+                for cell in row:
+                    v = cell.value
+                    if isinstance(v, str) and v.startswith("="):
+                        found.append((sheet, cell.coordinate, v))
+    finally:
+        wb.close()
+    return found
+
+
+def check_formulas_present(report_path: str, min_formulas: int = 1) -> tuple[bool, str]:
+    """Проверяет, что в отчёте есть хотя бы min_formulas формул."""
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"FAIL: {report_path} не найден"
+    cells = _find_formula_cells(p)
+    if len(cells) < min_formulas:
+        return False, f"FAIL: найдено формул {len(cells)}, ожидалось ≥{min_formulas}"
+    sample = [f"{s}!{c}={f}" for s, c, f in cells[:5]]
+    return True, f"OK: формул {len(cells)}, примеры: {sample}"
+
+
+def check_formulas_resolved(
+    report_path: str, expected_sum: int, tolerance: float
+) -> tuple[bool, str]:
+    import formulas as fml
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"FAIL: {report_path} не найден"
+    cells = _find_formula_cells(p)
+    if not cells:
+        return False, "FAIL: в файле нет формул"
+    try:
+        xl_model = fml.ExcelModel().loads(str(p)).finish()
+        solution = xl_model.calculate()
+    except Exception as e:
+        return False, f"ERROR: formulas: {type(e).__name__}: {e}"
+    fname = p.name
+    values = []
+    errors = []
+    for sheet, coord, formula in cells:
+        key = f"'[{fname}]{sheet.upper()}'!{coord.upper()}"
+        if key not in solution:
+            errors.append(f"{sheet}!{coord}: нет ключа")
+            continue
+        try:
+            val = solution[key].value[0][0]
+            val = val.item() if hasattr(val, 'item') else val
+        except (IndexError, TypeError, AttributeError) as e:
+            errors.append(f"{sheet}!{coord}: {e}")
+            continue
+        if isinstance(val, str) and val.startswith('#'):
+            errors.append(f"{sheet}!{coord}={val}")
+            continue
+        if isinstance(val, (int, float)):
+            values.append((f"{sheet}!{coord}", val, formula))
+    if errors:
+        return False, f"FAIL: ошибки пересчёта: {errors[:5]}"
+    if not values:
+        return False, "FAIL: формулы не дали чисел"
+    max_val = max(v for _, v, _ in values)
+    low = expected_sum * (1 - tolerance)
+    high = expected_sum * (1 + tolerance)
+    if low <= max_val <= high:
+        return True, f"OK: max={max_val} (эталон {expected_sum} ±{tolerance*100:.0f}%), всего формул: {len(values)}"
+    return False, f"FAIL: max={max_val}, ожидалось {expected_sum} ±{tolerance*100:.0f}%"
 
 CHECKS = {
-    "file_exists": lambda exp: check_file_exists(exp["file_created"]),
-    "total_sum_matches": lambda exp: check_total_sum(
-        exp["total_sum"], exp.get("total_sum_tolerance", 0.02)
+    "file_exists": lambda task: check_file_exists(task["expected"]["file_created"]),
+    "total_sum_matches": lambda task: check_total_sum(
+        task["expected"]["file_created"],
+        task["expected"]["total_sum"],
+        task["expected"].get("total_sum_tolerance", 0.02),
     ),
-    "has_sheets": lambda exp: check_has_sheets(exp.get("sheets_any_of", [])),
-    "no_duplicate_managers": lambda exp: check_no_duplicate_managers(),
+    "has_sheets": lambda task: check_has_sheets(
+        task["expected"]["file_created"],
+        task["expected"].get("sheets_any_of", []),
+    ),
+    "no_duplicate_managers": lambda task: check_no_duplicate_managers(
+        task["expected"]["file_created"]
+    ),
+    "formulas_present": lambda task: check_formulas_present(
+        task["expected"]["file_created"],
+        task["expected"].get("min_formulas", 1),
+    ),
+    "formulas_resolved": lambda task: check_formulas_resolved(
+        task["expected"]["file_created"],
+        task["expected"]["total_sum"],
+        task["expected"].get("total_sum_tolerance", 0.02),
+    ),
 }
 
 
 def run_checks(task: dict) -> dict:
     """Прогоняет все проверки. Возвращает {check_name: (ok, message)}."""
-    expected = task["expected"]
     results = {}
     for check_name in task["checks"]:
         fn = CHECKS.get(check_name)
@@ -172,7 +262,7 @@ def run_checks(task: dict) -> dict:
             results[check_name] = (False, f"UNKNOWN CHECK: {check_name}")
             continue
         try:
-            results[check_name] = fn(expected)
+            results[check_name] = fn(task)
         except Exception as e:
             results[check_name] = (False, f"ERROR: {type(e).__name__}: {e}")
     return results
