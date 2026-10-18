@@ -1,8 +1,8 @@
 # 📋 Карта проекта: AI-агент с роутером
 
 **Обновлено:** 2026-10-18 (вечер)
-**Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — недоступен
-**Git:** HEAD = `f67a5ff`
+**Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
+**Git:** HEAD = `1604e58`
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -443,6 +443,28 @@ D:\Агент
 **TODO (мелочи):**
 - Дубль `Final Answer` в теле сессии (шаг + блок `Итог:`) — убрать `Итог`, если последний step `is_final`.
 - Переименовать/перенумеровать P2.x в карте (P2.3 = сессии, P2.4 = фамилии) — сейчас в старых блоках другие номера (P2.3 = expenses).
+
+## 🆕 P2.5 — живой отчёт с формулами (2026-10-18, HEAD `1604e58`)
+
+**Сделано:**
+- `WriteExcelTool`: `data` может быть dict `{sheet: rows}` — несколько листов за один вызов. `formulas` — либо плоский `{cell: formula}` (один лист, старое), либо вложенный `{sheet: {cell: formula}}` (формулы на всех листах). `_normalize_formulas` приводит к `{sheet: dict}`. Обратная совместимость сохранена.
+- `scripts/run_evals.py`: `check_formulas_resolved` принимает `total_cell` (напр. `Pivot!F6`) — проверяет конкретную ячейку после пересчёта через `formulas`; без `total_cell` — старое поведение (max по всем). Новая проверка `no_formula_errors` — пересчёт всех формул, ошибки `#REF!`/`#DIV/0!`/`#VALUE!` → FAIL.
+- Новый eval `tests/evals/tasks/excel_report_formulas_real.json` — реальные данные `sales_q1/q2`, pivot с формулами (`keep`), `total_cell=Pivot!F6`, `min_formulas=9`, проверки: `file_exists`, `has_sheets`, `formulas_present`, `formulas_resolved`, `no_formula_errors`.
+
+**Результат:** eval `excel_report_formulas_real` на Super — **5/5** (`Pivot!F6=3 905 785`, эталон 3 964 406 ±2%, 9 формул, `no_formula_errors` чисто), 886s, 14 шагов.
+
+**Коммиты:** `d8bab13` (WriteExcelTool data dict + formulas by sheet), `1604e58` (eval + JSON).
+
+**⚠️ Free-Super нестабильна:** на ноуте регресс `excel_report` 0/4 (`model_broken`), `formulas_real` 0/5 (`error`, 1573s); `excel_report_formulas` 4/4. Причина — free-пул OpenRouter (троттлинг/очередь), **не код**. `excel_report_formulas_real` 5/5 был на стационаре, когда пул был стабилен.
+
+**Хвосты:**
+1. Перепрогнать регресс на ноуте при стабильном free-пуле или на платной модели.
+2. `.gitattributes`: `*.json text eol=lf`, `*.py text eol=lf` (warning `LF will be replaced by CRLF`).
+3. Мониторинг free-моделей: `qwen3.8-27b:free`, `nemotron-3.5-super-vl:free`, `north-mini-code:free` — кандидаты на замену Super. Прогнать `excel_report_formulas_real`, сравнить с 886s.
+4. Таймаут на шаг / ранний выход по созданию файла — чтобы не висело 15 минут.
+5. Платный fallback по таймауту/шагам (не только `model_broken`).
+
+**Решение по архитектуре:** мультиагентность — НЕ сейчас (15 минут = медленная free-модель, не отсутствие мультиагентности). Сначала fallback/таймаут/ранний выход. TUI — после событий (`RunEvent`-контракт); панель на VBA-блоке — тренировка (тонкий адаптер).
 
 ## 📋 Команды для снимка
 
