@@ -178,6 +178,16 @@ def _parse_action_input(raw: str) -> dict:
     except json.JSONDecodeError:
         pass
 
+    # Fallback: снять ОДИН слой экранирования (\\" -> ") и попробовать снова
+    if '\\"' in raw or "\\'" in raw:
+        try:
+            unescaped = raw.encode('utf-8').decode('unicode_escape')
+            parsed = json.loads(unescaped)
+            if isinstance(parsed, dict):
+                return _clean_keys(parsed)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            pass
+
     # Заменяем одинарные кавычки на двойные (грубо, для простых случаев)
     if "'" in raw and '"' not in raw:
         fixed = raw.replace("'", '"')
