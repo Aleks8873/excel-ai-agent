@@ -97,7 +97,7 @@ class WriteExcelTool(BaseTool):
     description = (
         "Записать данные в Excel. Аргументы: path (внутри output/), "
         "data (список списков), sheet (опционально, по умолчанию 'Sheet1'), "
-        "formulas (dict: ячейка → формула, напр. {\"B4\": \"=SUM(B2:B3)\"}), "
+        "formulas (dict: ячейка → формула, напр. {\"B4\": \"=SUM(B2:B3)\"}; "        "или вложенный dict: лист → {ячейка: формула}, напр. {\"Pivot\": {\"F2\": \"=SUM(B2:E2)\"}}), "
         "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
         "append (True — дописать лист в существующий файл, False — новый файл)."
     )
@@ -109,7 +109,7 @@ class WriteExcelTool(BaseTool):
     def run(
         self,
         path: str = "",
-        data: list | None = None,
+        data: list | dict | None = None,
         sheet: str = "Sheet1",
         formulas: dict | None = None,
         formulas_mode: str = "values",
@@ -120,6 +120,19 @@ class WriteExcelTool(BaseTool):
             return ToolResult(ok=False, content="", error="path не задан")
         if not data:
             return ToolResult(ok=False, content="", error="data пуст")
+
+        # Нормализация data: list -> {sheet: list}; dict -> как есть
+        if isinstance(data, dict):
+            data_by_sheet = {}
+            for sh, rows in data.items():
+                if not isinstance(rows, (list, tuple)):
+                    return ToolResult(
+                        ok=False, content="",
+                        error=f"data[{sh!r}] должен быть списком строк, получено {type(rows).__name__}",
+                    )
+                data_by_sheet[str(sh)] = list(rows)
+        else:
+            data_by_sheet = {sheet: list(data)}
 
         # Запрет .xlsm — openpyxl не сохраняет VBA
         if path.lower().endswith(".xlsm"):
@@ -154,19 +167,28 @@ class WriteExcelTool(BaseTool):
         try:
             if append and target.exists():
                 wb = openpyxl.load_workbook(target)
-                if sheet in wb.sheetnames:
-                    wb.remove(wb[sheet])
-                ws = wb.create_sheet(sheet)
+                first = True
             else:
                 wb = openpyxl.Workbook()
-                ws = wb.active
-                ws.title = sheet
+                first = True
 
-            for row in data:
-                if isinstance(row, (list, tuple)):
-                    ws.append(list(row))
+            for sh, rows in data_by_sheet.items():
+                if append and target.exists() and sh in wb.sheetnames:
+                    wb.remove(wb[sh])
+                if first and not (append and target.exists()):
+                    ws = wb.active
+                    ws.title = sh
+                    first = False
+                elif first and append and target.exists():
+                    ws = wb.create_sheet(sh)
+                    first = False
                 else:
-                    ws.append([row])
+                    ws = wb.create_sheet(sh)
+                for row in rows:
+                    if isinstance(row, (list, tuple)):
+                        ws.append(list(row))
+                    else:
+                        ws.append([row])
 
             target.parent.mkdir(parents=True, exist_ok=True)
             wb.save(target)
@@ -185,27 +207,57 @@ class WriteExcelTool(BaseTool):
                     content="",
                     error=f"formulas_mode={formulas_mode!r}, ожидалось 'values' или 'keep'",
                 )
+            # Нормализация: плоский dict -> {sheet: dict}; вложенный -> как есть
+            by_sheet = self._normalize_formulas(formulas, sheet)
+            total_formulas = sum(len(f) for f in by_sheet.values())
             if formulas_mode == "values":
-                recalc_err = self._apply_formulas(target, sheet, formulas)
-                if recalc_err:
-                    return ToolResult(
-                        ok=False,
-                        content=f"Файл записан, но пересчёт формул не удался: {recalc_err}",
-                        error=recalc_err,
-                    )
-                recalc_info = f" (пересчитано формул: {len(formulas)}, режим: values)"
+                for sh, fdict in by_sheet.items():
+                    recalc_err = self._apply_formulas(target, sh, fdict)
+                    if recalc_err:
+                        return ToolResult(
+                            ok=False,
+                            content=f"Файл записан, но пересчёт формул не удался (лист {sh}): {recalc_err}",
+                            error=recalc_err,
+                        )
+                recalc_info = f" (пересчитано формул: {total_formulas}, режим: values)"
             else:  # keep
-                write_err = self._write_formulas(target, sheet, formulas)
-                if write_err:
-                    return ToolResult(
-                        ok=False,
-                        content=f"Файл записан, но формулы не вписаны: {write_err}",
-                        error=write_err,
-                    )
-                recalc_info = f" (формулы записаны: {len(formulas)}, режим: keep — Excel пересчитает при открытии)"
+                for sh, fdict in by_sheet.items():
+                    write_err = self._write_formulas(target, sh, fdict)
+                    if write_err:
+                        return ToolResult(
+                            ok=False,
+                            content=f"Файл записан, но формулы не вписаны (лист {sh}): {write_err}",
+                            error=write_err,
+                        )
+                recalc_info = (
+                    f" (формулы записаны: {total_formulas} на {len(by_sheet)} лист(ах), "
+                    f"режим: keep — Excel пересчитает при открытии)"
+                )
 
         mode_info = " (append)" if append and target.exists() else ""
         return ToolResult(ok=True, content=f"Записано: {target}{mode_info}{recalc_info}")
+
+    def _normalize_formulas(self, formulas: dict, default_sheet: str) -> dict:
+        """Приводит formulas к виду {лист: {ячейка: формула}}.
+
+        Плоский dict (значения — строки-формулы) -> один лист default_sheet.
+        Вложенный dict (значения — dict) -> как есть.
+        """
+        if not formulas:
+            return {}
+        values = list(formulas.values())
+        nested = any(isinstance(v, dict) for v in values)
+        if not nested:
+            return {default_sheet: dict(formulas)}
+        result = {}
+        for sh, fdict in formulas.items():
+            if not isinstance(fdict, dict):
+                raise ValueError(
+                    f"formulas: для листа {sh!r} ожидался dict ячеек, "
+                    f"получено {type(fdict).__name__}"
+                )
+            result[sh] = dict(fdict)
+        return result
 
     def _write_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
         """Записывает формулы в файл без пересчёта. Для режима keep."""
