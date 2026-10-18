@@ -196,7 +196,8 @@ class ReActLoop:
                     parts.append(f"Final Answer: {s.final_answer}")
                 if parts:
                     history.append(Message(role="assistant", content="\n".join(parts)))
-            if result.final_answer:
+            last_is_final = bool(result.steps) and result.steps[-1].is_final
+            if result.final_answer and not last_is_final:
                 history.append(
                     Message(role="assistant", content=f"Итог: {result.final_answer}")
                 )
