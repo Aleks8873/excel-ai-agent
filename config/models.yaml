@@ -38,6 +38,14 @@ models:
     flag: --cloud-north
     fallback: super
     note: "reasoning + streaming = пустой content"
+  lightning:
+    id: nvidia/nemotron-3.5-lightning:free
+    provider: openrouter
+    status: risk
+    flag: --cloud-lightning
+    fallback: super
+    note: "free-эндпоинт нестабилен (RemoteProtocolError на 6-м шаге), agentic index низкий; не для боевых задач"
+
   # ---------- Облачные (платные) ----------
   good:
     id: anthropic/claude-haiku-5.5
