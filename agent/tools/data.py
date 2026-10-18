@@ -432,7 +432,7 @@ class RunPythonTool(BaseTool):
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".py", dir=self.output_dir, delete=False, encoding="utf-8"
         ) as f:
-            f.write(shim + code)
+            f.write(shim + "\n" + code.lstrip() + "\n")
             script_path = Path(f.name)
 
         # Окружение: UTF-8 и venv в PATH

@@ -247,7 +247,7 @@ class ReActLoop:
                 uniq.append(p)
         return uniq
 
-    def _file_exists(self, rel_path: str) -> bool:
+    def _file_exists(self, rel_path: str, min_mtime: float | None = None) -> bool:
         """Проверяет, что файл реально создан. Ищет в корне и в output/."""
         from pathlib import Path
         p = Path(rel_path)
@@ -271,6 +271,12 @@ class ReActLoop:
             root / rel,               # без префикса output/
             output_dir / rel,         # в output/
         ]
+        if min_mtime is not None:
+            # Файл должен быть СВЕЖИМ: mtime >= start_time прогона
+            for c in candidates:
+                if c.exists() and c.stat().st_mtime >= min_mtime:
+                    return True
+            return False
         return any(c.exists() for c in candidates)
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
@@ -386,7 +392,7 @@ class ReActLoop:
             if step.is_final:
                 # Автопроверка: были ли обещаны файлы, и созданы ли они
                 expected = self._collect_expected_files(result.steps, task)
-                missing = [p for p in expected if not self._file_exists(p)]
+                missing = [p for p in expected if not self._file_exists(p, min_mtime=t_start)]
 
                 if missing and i < self.max_steps:
                     # Есть пропавшие файлы — не принимаем ответ, просим переделать
