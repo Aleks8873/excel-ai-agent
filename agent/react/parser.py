@@ -107,7 +107,6 @@ def _parse_action_input(raw: str) -> dict:
     - одинарные кавычки вместо двойных
     - невалидный JSON (возвращает {'_raw': raw})
     """
-    print(f"[PARSE_DEBUG] raw={raw!r}", flush=True)
     raw = raw.strip()
     if not raw:
         return {}
