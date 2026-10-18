@@ -1,0 +1,28 @@
+{
+  "id": "excel_report_live",
+  "description": "Живой отчёт: очищенный Data + Pivot с cross-sheet формулами на Data, режим keep",
+  "prompt": "Собери единый отчёт по продажам за первое полугодие 2026. Вход: sales_q1.xlsx (лист Q1), sales_q2.xlsx (листы Москва и СПб). Данные грязные: пропуски, дубли, разные форматы дат, числа строками, лишние пробелы, разный регистр категорий. Очисти, объедини. Финальный отчёт — ЖИВОЙ: лист Pivot должен тянуть данные с листа Data ФОРМУЛАМИ Excel (например, =SUM(Data!B2:B100)), а не статичными числами, чтобы при изменении Data отчёт пересчитывался автоматически. Сохрани в output/report_live.xlsx через write_excel с параметром data как словарём листов: {'Data': очищенные_строки, 'Pivot': строки_свода}. Параметр formulas — вложенный словарь, где формулы в Pivot ссылаются на Data: {'Pivot': {'F2': '=SUM(Data!B2:B100)', ...}}. Обязательно formulas_mode='keep'. Лист Pivot: A1='Менеджер', B1:E1 — категории, F1='Total'; A2:A5 — фамилии менеджеров (НЕ объединяй похожие!), A6='Total', F6 — общий итог формулой. Лист Data — очищенные объединённые данные.",
+  "input_files": [
+    "sales_q1.xlsx",
+    "sales_q2.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/report_live.xlsx",
+    "total_sum": 3964406,
+    "total_sum_tolerance": 0.02,
+    "total_cell": "Pivot!F6",
+    "min_formulas": 1,
+    "sheets_any_of": [
+      "Data",
+      "Pivot"
+    ],
+    "formula_pattern": "Data!"
+  },
+  "checks": [
+    "file_exists",
+    "has_sheets",
+    "formulas_present",
+    "formulas_resolved",
+    "no_formula_errors"
+  ]
+}
