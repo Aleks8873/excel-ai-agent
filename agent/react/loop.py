@@ -446,11 +446,13 @@ class ReActLoop:
             if step.is_action:
                 # Защита от зацикливания: одинаковый action + input → стоп
                 action_key = f"{step.action}|{json.dumps(step.action_input, sort_keys=True, ensure_ascii=False)}"
-                if last_actions.count(action_key) >= 3:
+                dangerous = {"write_file", "write_excel", "run_python", "create_report"}
+                threshold = 2 if step.action in dangerous else 3
+                if last_actions.count(action_key) >= threshold:
                     result.stopped_reason = "loop_detected"
                     result.final_answer = (
                         f"Обнаружено зацикливание: {step.action} "
-                        f"вызывается с теми же аргументами трижды. Остановлено."
+                        f"вызывается с теми же аргументами {threshold} раз(а). Остановлено."
                     )
                     self._log(f"[LOOP] {result.final_answer}")
                     self._emit("final", {"answer": result.final_answer})
