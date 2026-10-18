@@ -359,6 +359,13 @@ def format_report(task: dict, model_key: str, results: dict, agent_result=None) 
 
 
 def main():
+    # Windows/PowerShell: принудительно UTF-8 для stdout/stderr, иначе
+    # emoji в отчёте падают с UnicodeEncodeError (cp1251).
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default="super", help="Ключ модели из config/models.yaml")
     parser.add_argument("--task", default="excel_report", help="ID задачи из tests/evals/tasks/")
@@ -370,13 +377,20 @@ def main():
     task = load_task(args.task)
 
     agent_result = None
-    # Перед запуском агента — очистить output от прошлых результатов
+    # Перед запуском агента — очистить output от прошлых результатов агента
+    # (.xlsx/.csv). .bas и прочие ручные артефакты не трогаем.
     if not args.no_agent:
-        for f in ("report.xlsx", "clean_sales.csv", "cleaned_sales.csv", "report_extra.xlsx"):
-            p = ROOT / "output" / f
-            if p.exists():
-                p.unlink()
-                print(f"[eval] Удалён старый {p.name}", flush=True)
+        out_dir = ROOT / "output"
+        removed = []
+        if out_dir.exists():
+            for ext in ("*.xlsx", "*.csv"):
+                for p in out_dir.glob(ext):
+                    p.unlink()
+                    removed.append(p.name)
+        if removed:
+            print(f"[eval] Очистка output: удалено {len(removed)} — {', '.join(sorted(removed))}", flush=True)
+        else:
+            print("[eval] Очистка output: нечего чистить", flush=True)
         print(f"[eval] Запуск {args.model} на задаче {args.task}...", flush=True)
         provider = build_provider(args.model, registry)
         tools = get_default_tools(allow_write=args.apply)
