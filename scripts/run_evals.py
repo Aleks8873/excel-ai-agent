@@ -319,11 +319,27 @@ def main():
         provider = build_provider(args.model, registry)
         tools = get_default_tools(allow_write=args.apply)
         vault = ObsidianVault(root="vault")
+        # Как в main.py: активные навыки по триггерам задачи -> extra_context
+        skills_all = vault.read_skills()
+        selected = vault.select_skills(task["prompt"], skills_all)
+        if selected["active"]:
+            print(
+                "[eval] Активные навыки: "
+                + ", ".join(s["name"] for s in selected["active"]),
+                flush=True,
+            )
+            extra_context = "\n\n".join(
+                f"## Навык: {s['name']}\n\n{s['body']}"
+                for s in selected["active"]
+            )
+        else:
+            extra_context = ""
         loop = ReActLoop(
             provider=provider,
             tools=tools,
             max_steps=20,
             verbose=False,
+            extra_context=extra_context,
             fallback_provider=(
                 build_provider(registry.fallback_for(args.model), registry)
                 if registry.fallback_for(args.model)
