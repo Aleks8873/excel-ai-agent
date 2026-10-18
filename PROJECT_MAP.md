@@ -1,8 +1,8 @@
 # 📋 Карта проекта: AI-агент с роутером
 
-**Обновлено:** 2026-10-18 (утро)
+**Обновлено:** 2026-10-18 (вечер)
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — недоступен
-**Git:** HEAD = `06bd66d`
+**Git:** HEAD = `7fe4c83`
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -415,6 +415,34 @@ D:\Агент
 4. Тесты на `.xlsm`.
 
 ---
+
+## 🆕 Сессия 2026-10-18 (вечер, HEAD `7fe4c83`)
+
+**Сделано (P2.3 — сессии ReAct, коммит `8ab189d`):**
+- `ReActLoop._save_session(result, task, messages)` — компактная сессия в `vault/memory/sessions/`.
+- Вызов на **всех 6 выходах** `run` (рядом с `_log_expense`): error, model_broken, final_answer, write_file_loop, loop_detected, max_steps.
+- Frontmatter: `model`, `steps`, `time_total`, `cost`, `stopped_reason`, `task` (200 симв.), `final_answer`.
+- Тело: Thought/Action/Action Input/Final Answer по шагам (без сырых `messages` — не раздувает vault).
+- `vault.save_session` **не тронут** (`sessions_dir.mkdir` уже в `__init__`).
+- Проверено: eval `excel_report_formulas` Super 4/4, сессия `2026-10-18_13-15-18.md` записалась.
+
+**Сделано (P2.4 — не объединять фамилии, коммит `91bd56b`):**
+- Правило 23 в `REACT_SYSTEM_PROMPT` (`loop.py`): «НЕ объединяй похожие фамилии без подтверждения (email, табельный, явная пометка). Fuzzy/lower/title для склейки — запрещено».
+- Блок «Похожие фамилии — НЕ объединять» в `vault/skills/excel_processing.md`.
+
+**Сделано (чистка, коммит `7fe4c83`):**
+- Убран временный `[PARSE_DEBUG]` print из `agent/react/parser.py`.
+
+**⚠️ Активная проблема (новая): free Nemotron Super деградировала.**
+- Симптом: модель шлёт `{"path": "."}` / `{"pattern": ".xlsx", ...}` **без** `Action:`, парсер возвращает пустой шаг → `model_broken` / `max_steps`.
+- Eval `excel_report` на Super: **0/4** (было 4/4 в P1).
+- Проверено на **чистом HEAD `1f8088a`** (через `git worktree`): тоже 0/4 → **не** регрессия P2.3/P2.4, это внешняя деградация free-модели.
+- Решение (TODO): платный fallback (Haiku $0.006/задача) или правило в промпте «Action Input — ТОЛЬКО внутри Action:».
+- `excel_report_formulas` на Super пока проходит 4/4 (короткая задача, модель не срывается).
+
+**TODO (мелочи):**
+- Дубль `Final Answer` в теле сессии (шаг + блок `Итог:`) — убрать `Итог`, если последний step `is_final`.
+- Переименовать/перенумеровать P2.x в карте (P2.3 = сессии, P2.4 = фамилии) — сейчас в старых блоках другие номера (P2.3 = expenses).
 
 ## 📋 Команды для снимка
 
