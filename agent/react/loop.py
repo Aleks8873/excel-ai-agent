@@ -175,6 +175,46 @@ class ReActLoop:
             if self.verbose:
                 print(f"[expense] ошибка записи: {type(e).__name__}: {e}")
 
+    def _save_session(self, result: "ReActResult", task: str, messages: list) -> None:
+        """P2.3: пишет компактную сессию ReAct в vault/memory/sessions/."""
+        if not self.vault:
+            return
+        try:
+            history = []
+            for s in result.steps:
+                parts = []
+                if s.thought:
+                    parts.append(f"Thought: {s.thought}")
+                if s.action:
+                    parts.append(f"Action: {s.action}")
+                    parts.append(
+                        "Action Input: "
+                        + json.dumps(s.action_input, ensure_ascii=False)
+                    )
+                if s.is_final and s.final_answer:
+                    parts.append(f"Final Answer: {s.final_answer}")
+                if parts:
+                    history.append(Message(role="assistant", content="\n".join(parts)))
+            if result.final_answer:
+                history.append(
+                    Message(role="assistant", content=f"Итог: {result.final_answer}")
+                )
+            metadata = {
+                "model": (
+                    f"{result.provider}/{result.model}" if result.model else "?"
+                ),
+                "steps": result.iterations,
+                "time_total": round(result.elapsed_total, 2),
+                "cost": round(result.total_cost_usd, 6),
+                "stopped_reason": result.stopped_reason or "?",
+                "task": (task[:200] + "...") if len(task) > 200 else task,
+                "final_answer": result.final_answer or "",
+            }
+            self.vault.save_session(history, metadata)
+        except Exception as e:
+            if self.verbose:
+                print(f"[session] ошибка записи: {type(e).__name__}: {e}")
+
     def _log(self, *args):
         if self.verbose:
             print(*args)
@@ -314,6 +354,7 @@ class ReActLoop:
                 self._log(f"[ERROR] {result.final_answer}")
                 result.elapsed_total = time.time() - t_start
                 self._log_expense(result)
+                self._save_session(result, task, messages)
                 return result
 
             result.total_prompt_tokens += response.input_tokens
@@ -369,6 +410,7 @@ class ReActLoop:
                     self._emit("final", {"answer": result.final_answer})
                     result.elapsed_total = time.time() - t_start
                     self._log_expense(result)
+                    self._save_session(result, task, messages)
                     return result
 
                 messages.append(Message(role="assistant", content=raw or "(пусто)"))
@@ -428,6 +470,7 @@ class ReActLoop:
                 self._emit("final", {"answer": result.final_answer})
                 result.elapsed_total = time.time() - t_start
                 self._log_expense(result)
+                self._save_session(result, task, messages)
                 return result
             if step.is_action:
                 # Дополнительная защита: если write_file 3 раза подряд — стоп
@@ -442,6 +485,7 @@ class ReActLoop:
                         self._emit("final", {"answer": result.final_answer})
                         result.elapsed_total = time.time() - t_start
                         self._log_expense(result)
+                        self._save_session(result, task, messages)
                         return result
             if step.is_action:
                 # Защита от зацикливания: одинаковый action + input → стоп
@@ -458,6 +502,7 @@ class ReActLoop:
                     self._emit("final", {"answer": result.final_answer})
                     result.elapsed_total = time.time() - t_start
                     self._log_expense(result)
+                    self._save_session(result, task, messages)
                     return result
                 last_actions.append(action_key)
 
@@ -497,4 +542,5 @@ class ReActLoop:
         self._log(f"[STOP] {result.final_answer}")
         result.elapsed_total = time.time() - t_start
         self._log_expense(result)
+        self._save_session(result, task, messages)
         return result
