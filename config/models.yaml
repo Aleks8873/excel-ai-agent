@@ -38,22 +38,6 @@ models:
     flag: --cloud-north
     fallback: super
     note: "reasoning + streaming = пустой content"
-  laguna_s:
-    id: poolside/laguna-s-2.1:free
-    provider: openrouter
-    status: risk
-    flag: --cloud-laguna-s
-    fallback: super
-    note: "upstream 429, capacity Poolside"
-  laguna_xs:
-    id: poolside/laguna-xs-2.1:free
-    provider: openrouter
-    status: risk
-    flag: --cloud-laguna-xs
-    fallback: super
-    note: "upstream 429, capacity Poolside, уходит 31.10.2026"
-    deprecation_date: "2026-10-31"
-
   # ---------- Облачные (платные) ----------
   good:
     id: anthropic/claude-haiku-5.5
