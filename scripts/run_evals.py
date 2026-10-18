@@ -183,7 +183,10 @@ def check_formulas_present(report_path: str, min_formulas: int = 1) -> tuple[boo
 
 
 def check_formulas_resolved(
-    report_path: str, expected_sum: int, tolerance: float
+    report_path: str,
+    expected_sum: int,
+    tolerance: float,
+    total_cell: str | None = None,
 ) -> tuple[bool, str]:
     import formulas as fml
     p = ROOT / report_path
@@ -198,7 +201,72 @@ def check_formulas_resolved(
     except Exception as e:
         return False, f"ERROR: formulas: {type(e).__name__}: {e}"
     fname = p.name
+
+    def resolve(sheet: str, coord: str):
+        key = f"'[{fname}]{sheet.upper()}'!{coord.upper()}"
+        if key not in solution:
+            return None, f"{sheet}!{coord}: нет ключа"
+        try:
+            val = solution[key].value[0][0]
+            val = val.item() if hasattr(val, 'item') else val
+        except (IndexError, TypeError, AttributeError) as e:
+            return None, f"{sheet}!{coord}: {e}"
+        if isinstance(val, str) and val.startswith('#'):
+            return None, f"{sheet}!{coord}={val}"
+        return val, None
+
+    low = expected_sum * (1 - tolerance)
+    high = expected_sum * (1 + tolerance)
+
+    # Режим total_cell: проверяем конкретную ячейку (напр. "Pivot!F6")
+    if total_cell:
+        if "!" not in total_cell:
+            return False, f"FAIL: total_cell={total_cell!r}, ожидалось 'Лист!Ячейка'"
+        sh, coord = total_cell.split("!", 1)
+        val, err = resolve(sh.strip(), coord.strip())
+        if err:
+            return False, f"FAIL: {err}"
+        if not isinstance(val, (int, float)):
+            return False, f"FAIL: {total_cell} = {val!r}, ожидалось число"
+        if low <= val <= high:
+            return True, f"OK: {total_cell}={val} (эталон {expected_sum} ±{tolerance*100:.0f}%)"
+        return False, f"FAIL: {total_cell}={val}, ожидалось {expected_sum} ±{tolerance*100:.0f}%"
+
+    # Старый режим: max по всем формулам
     values = []
+    errors = []
+    for sheet, coord, formula in cells:
+        val, err = resolve(sheet, coord)
+        if err:
+            errors.append(err)
+            continue
+        if isinstance(val, (int, float)):
+            values.append((f"{sheet}!{coord}", val, formula))
+    if errors:
+        return False, f"FAIL: ошибки пересчёта: {errors[:5]}"
+    if not values:
+        return False, "FAIL: формулы не дали чисел"
+    max_val = max(v for _, v, _ in values)
+    if low <= max_val <= high:
+        return True, f"OK: max={max_val} (эталон {expected_sum} ±{tolerance*100:.0f}%), всего формул: {len(values)}"
+    return False, f"FAIL: max={max_val}, ожидалось {expected_sum} ±{tolerance*100:.0f}%"
+
+
+def check_no_formula_errors(report_path: str) -> tuple[bool, str]:
+    """Пересчитывает все формулы и проверяет, что нет #REF!/#DIV/0!/#VALUE! и т.п."""
+    import formulas as fml
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"FAIL: {report_path} не найден"
+    cells = _find_formula_cells(p)
+    if not cells:
+        return True, "OK: формул нет — проверять нечего"
+    try:
+        xl_model = fml.ExcelModel().loads(str(p)).finish()
+        solution = xl_model.calculate()
+    except Exception as e:
+        return False, f"ERROR: formulas: {type(e).__name__}: {e}"
+    fname = p.name
     errors = []
     for sheet, coord, formula in cells:
         key = f"'[{fname}]{sheet.upper()}'!{coord.upper()}"
@@ -213,19 +281,9 @@ def check_formulas_resolved(
             continue
         if isinstance(val, str) and val.startswith('#'):
             errors.append(f"{sheet}!{coord}={val}")
-            continue
-        if isinstance(val, (int, float)):
-            values.append((f"{sheet}!{coord}", val, formula))
     if errors:
-        return False, f"FAIL: ошибки пересчёта: {errors[:5]}"
-    if not values:
-        return False, "FAIL: формулы не дали чисел"
-    max_val = max(v for _, v, _ in values)
-    low = expected_sum * (1 - tolerance)
-    high = expected_sum * (1 + tolerance)
-    if low <= max_val <= high:
-        return True, f"OK: max={max_val} (эталон {expected_sum} ±{tolerance*100:.0f}%), всего формул: {len(values)}"
-    return False, f"FAIL: max={max_val}, ожидалось {expected_sum} ±{tolerance*100:.0f}%"
+        return False, f"FAIL: ошибки в формулах: {errors[:5]}"
+    return True, f"OK: все {len(cells)} формул(ы) пересчитались без ошибок"
 
 CHECKS = {
     "file_exists": lambda task: check_file_exists(task["expected"]["file_created"]),
@@ -249,6 +307,10 @@ CHECKS = {
         task["expected"]["file_created"],
         task["expected"]["total_sum"],
         task["expected"].get("total_sum_tolerance", 0.02),
+        task["expected"].get("total_cell"),
+    ),
+    "no_formula_errors": lambda task: check_no_formula_errors(
+        task["expected"]["file_created"]
     ),
 }
 
