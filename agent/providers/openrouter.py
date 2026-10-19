@@ -15,10 +15,12 @@ class OpenRouterProvider(BaseProvider):
         api_key: str | None = None,
         model: str = "openrouter/free",
         timeout: float = 120.0,
+        max_tokens: int = 16384,
     ):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
         self.model = model
         self.timeout = timeout
+        self.max_tokens = max_tokens
         self.base_url = "https://openrouter.ai/api/v1"
 
     def is_available(self) -> bool:
@@ -98,6 +100,7 @@ class OpenRouterProvider(BaseProvider):
             "model": self.model,
             "messages": [{"role": m.role, "content": m.content} for m in messages],
             "stream": True,
+            "max_tokens": self.max_tokens,
         }
 
         t0 = time.time()
@@ -106,6 +109,9 @@ class OpenRouterProvider(BaseProvider):
         output_tokens = 0
         cost_usd = 0.0
         model_name = self.model
+        finish_reason: str | None = None
+        reasoning_chars = 0
+        reasoning_tokens = 0
 
         timeout = httpx.Timeout(
             connect=15.0,
@@ -146,12 +152,26 @@ class OpenRouterProvider(BaseProvider):
                         input_tokens = usage.get("prompt_tokens", input_tokens)
                         output_tokens = usage.get("completion_tokens", output_tokens)
                         cost_usd = float(usage.get("cost", cost_usd) or 0.0)
+                        ctd = usage.get("completion_tokens_details") or {}
+                        rt = ctd.get("reasoning_tokens")
+                        if isinstance(rt, int):
+                            reasoning_tokens = rt
 
                     # delta.content
                     choices = data.get("choices") or []
                     if not choices:
                         continue
-                    delta = choices[0].get("delta") or {}
+                    choice = choices[0]
+                    fr = choice.get("finish_reason")
+                    if fr:
+                        finish_reason = fr
+                    delta = choice.get("delta") or {}
+                    rc = delta.get("reasoning")
+                    if rc:
+                        reasoning_chars += len(rc)
+                    rcc = delta.get("reasoning_content")
+                    if rcc:
+                        reasoning_chars += len(rcc)
                     chunk = delta.get("content") or ""
                     if chunk:
                         chunks.append(chunk)
@@ -164,6 +184,23 @@ class OpenRouterProvider(BaseProvider):
         elapsed = time.time() - t0
         content = "".join(chunks)
 
+        empty_reason: str | None = None
+        if not content:
+            if finish_reason == "content_filter":
+                empty_reason = "content_filter"
+            elif finish_reason == "length" or reasoning_tokens > 0 or reasoning_chars > 0:
+                empty_reason = "reasoning_exhausted"
+            else:
+                empty_reason = "broken"
+            print(
+                f"[openrouter] пустой content: model={model_name}, "
+                f"finish_reason={finish_reason}, "
+                f"reasoning_tokens={reasoning_tokens}, "
+                f"reasoning_chars={reasoning_chars}, "
+                f"empty_reason={empty_reason}",
+                flush=True,
+            )
+
         return LLMResponse(
             content=content,
             model=model_name,
@@ -172,4 +209,8 @@ class OpenRouterProvider(BaseProvider):
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=cost_usd,
+            finish_reason=finish_reason,
+            reasoning_tokens=reasoning_tokens,
+            reasoning_chars=reasoning_chars,
+            empty_reason=empty_reason,
         )
