@@ -419,6 +419,13 @@ class WriteExcelTool(BaseTool):
                 val = raw[0][0]
             except (IndexError, TypeError):
                 return f"не удалось извлечь значение из {key!r}: {raw!r}"
+            # Ошибка формулы (#REF!, #DIV/0!, #VALUE!): не пишем её в файл.
+            # Если бы записали, шаг 5 поймал бы, но файл уже перезаписан.
+            if isinstance(val, str) and val.startswith("#"):
+                return (
+                    f"формула в {cell_ref} вернула ошибку {val} "
+                    f"(проверь диапазон/лист)"
+                )
             # numpy scalar → python scalar
             try:
                 val = val.item()
