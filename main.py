@@ -120,23 +120,38 @@ def main():
         if user_input.strip().lower().startswith("/agent"):
             raw = user_input.strip()[6:].strip()
 
-            # Разбираем флаги в любом порядке
+            # Разбираем флаги в любом порядке (while tokens).
+            # --apply и --cloud-* могут идти в любом порядке; задача — первое
+            # слово, не начинающееся с "--".
             allow_write = False
             cloud_key: str | None = None  # ключ модели в реестре (или None = локально)
+            bad_flag: str | None = None
 
-            # Сначала --apply
-            if raw.startswith("--apply"):
-                allow_write = True
-                raw = raw[7:].strip()
+            while raw and raw.startswith("--"):
+                flag = raw.split(maxsplit=1)[0]
+                rest = raw[len(flag):].strip()
 
-            # Потом --cloud-* — ищем точное совпадение по флагу из реестра
-            if raw.startswith("--cloud"):
-                # Извлекаем первый токен
-                flag = raw.split()[0] if raw else ""
-                matched = registry.by_flag(flag)
-                if matched is not None:
-                    cloud_key, m = matched
-                    raw = raw[len(flag):].strip()
+                if flag == "--apply":
+                    allow_write = True
+                    raw = rest
+                    continue
+
+                if flag.startswith("--cloud"):
+                    matched = registry.by_flag(flag)
+                    if matched is None:
+                        bad_flag = flag
+                        break
+                    cloud_key_candidate, m = matched
+                    if cloud_key is not None and cloud_key != cloud_key_candidate:
+                        # Два разных --cloud — не угадываем
+                        console.print(
+                            f"[red]Указано два --cloud-флага: "
+                            f"'{cloud_key}' и '{cloud_key_candidate}'. Выбери один.[/]"
+                        )
+                        bad_flag = flag
+                        break
+                    cloud_key = cloud_key_candidate
+                    raw = rest
                     if m.get("status") == "retired":
                         console.print(
                             f"[yellow]Модель '{cloud_key}' помечена как retired "
@@ -145,14 +160,18 @@ def main():
                         fb = registry.fallback_for(cloud_key)
                         if fb:
                             cloud_key = fb
-                else:
-                    console.print(
-                        f"[red]Флаг '{flag}' не найден в реестре моделей. "
-                        f"Проверь config/models.yaml.[/]"
-                    )
                     continue
 
-            use_cloud = cloud_key is not None
+                # Неизвестный --флаг: не глотаем опечатку в промпт
+                bad_flag = flag
+                break
+
+            if bad_flag is not None:
+                console.print(
+                    f"[red]Неизвестный флаг '{bad_flag}'. "
+                    f"Допустимо: --apply, --cloud-<ключ>.[/]"
+                )
+                continue
 
             task = raw
             if not task:
