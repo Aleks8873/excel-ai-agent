@@ -231,13 +231,14 @@ def parse_react(text: str) -> ReActStep:
         stripped = re.sub(r"^```(?:json)?\s*", "", stripped)
         stripped = re.sub(r"\s*```$", "", stripped)
         stripped = stripped.strip()
-    if stripped.startswith("{"):
-        # Несколько JSON подряд — берём первый, который парсится и содержит action/final_answer
+    if "{" in stripped:
+        # Парсим stripped как один JSON. Если модель написала префикс до "{" —
+        # пробуем парсить от первого "{". Валидный JSON с переносами не режем.
         candidates = [stripped]
-        if "MODEL RAW:" in stripped or "\n\n{" in stripped:
-            parts = re.split(r"\n\s*MODEL RAW:\s*\n|\n\n+", stripped)
-            candidates = [c.strip() for c in parts if c.strip()]
-            candidates = [c for c in candidates if c.startswith("{")] or [stripped]
+        if not stripped.lstrip().startswith("{"):
+            idx = stripped.find("{")
+            if idx > 0:
+                candidates.append(stripped[idx:])
         obj = None
         for cand in candidates:
             try:
