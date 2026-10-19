@@ -134,6 +134,32 @@ class WriteExcelTool(BaseTool):
         else:
             data_by_sheet = {sheet: list(data)}
 
+        # Проверка: формулы ссылаются только на существующие листы data.
+        # Иначе formulas вернёт "Worksheet DATA does not exist" и #REF!/0 вместо суммы.
+        if formulas:
+            import re as _re
+            ref_sheets = set()
+            for fdict in (
+                formulas.values()
+                if any(isinstance(v, dict) for v in formulas.values())
+                else [formulas]
+            ):
+                for f in fdict.values():
+                    if isinstance(f, str):
+                        for m in _re.findall(r"([A-Za-zА-Яа-я_][\w]*)\!", f):
+                            ref_sheets.add(m.lower())
+            existing = {sh.lower() for sh in data_by_sheet}
+            missing = sorted(ref_sheets - existing)
+            if missing:
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        f"формулы ссылаются на лист(ы) {missing}, которых нет в data "
+                        f"(есть: {sorted(data_by_sheet)}). "
+                        f"Добавь эти листы в data перед записью формул."
+                    ),
+                )
+
         # Запрет .xlsm — openpyxl не сохраняет VBA
         if path.lower().endswith(".xlsm"):
             return ToolResult(
