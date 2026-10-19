@@ -8,6 +8,30 @@ from pathlib import Path
 from .base import BaseTool, ToolResult
 
 
+# ------------------------------------------------------- helpers (формулы)
+
+import re as _re
+
+# Ссылка на лист в формуле Excel: Data!A1, 'My Sheet'!A1.
+# Двойные кавычки (строковые литералы) вырезаются до поиска.
+_SHEET_REF_RE = _re.compile(r"'?([A-Za-zА-Яа-я_][\w ]*)'?\!")
+
+
+def _referenced_sheets(formula: str) -> set[str]:
+    """Возвращает lowercase-имена листов, на которые ссылается формула.
+
+    Строковые литералы в двойных кавычках вырезаются, чтобы "ok!" внутри
+    =IF(A1>0, "ok!", "no") не считался ссылкой на лист ok.
+    Апострофы вокруг имени листа ('My Sheet'!A1) — часть синтаксиса Excel,
+    они остаются и учитываются паттерном.
+    """
+    if not isinstance(formula, str):
+        return set()
+    # Убираем строковые литералы: "..." -> ""
+    cleaned = _re.sub(r'"[^"]*"', '""', formula)
+    return {m.group(1).strip().lower() for m in _SHEET_REF_RE.finditer(cleaned)}
+
+
 # ---------------------------------------------------------------- read_excel
 
 class ReadExcelTool(BaseTool):
@@ -137,17 +161,14 @@ class WriteExcelTool(BaseTool):
         # Проверка: формулы ссылаются только на существующие листы data.
         # Иначе formulas вернёт "Worksheet DATA does not exist" и #REF!/0 вместо суммы.
         if formulas:
-            import re as _re
-            ref_sheets = set()
+            ref_sheets: set[str] = set()
             for fdict in (
                 formulas.values()
                 if any(isinstance(v, dict) for v in formulas.values())
                 else [formulas]
             ):
                 for f in fdict.values():
-                    if isinstance(f, str):
-                        for m in _re.findall(r"([A-Za-zА-Яа-я_][\w]*)\!", f):
-                            ref_sheets.add(m.lower())
+                    ref_sheets |= _referenced_sheets(f)
             existing = {sh.lower() for sh in data_by_sheet}
             missing = sorted(ref_sheets - existing)
             if missing:
@@ -356,6 +377,27 @@ class WriteExcelTool(BaseTool):
             wb.close()
         except Exception as e:
             return f"запись формул: {type(e).__name__}: {e}"
+
+        # --- 1b. Проверка: все листы, на которые ссылаются формулы, есть в wb ---
+        # formulas на несуществующем листе молча возвращает 0.0, а не #REF!,
+        # поэтому ловим ДО пересчёта. Иначе 0.0 пройдёт проверку шага 5
+        # (isinstance str and startswith("#") его не поймает).
+        try:
+            wb = openpyxl.load_workbook(target, read_only=True)
+            all_sheets = {s.lower() for s in wb.sheetnames}
+            wb.close()
+        except Exception as e:
+            return f"чтение листов перед пересчётом: {type(e).__name__}: {e}"
+
+        ref_sheets: set[str] = set()
+        for formula in formulas.values():
+            ref_sheets |= _referenced_sheets(formula)
+        missing = sorted(ref_sheets - all_sheets)
+        if missing:
+            return (
+                f"формулы ссылаются на лист(ы) {missing}, которых нет в файле "
+                f"(есть: {sorted(all_sheets)})"
+            )
 
         # --- 2. Пересчёт через formulas ----------------------------------
         try:
