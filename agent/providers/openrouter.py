@@ -58,7 +58,7 @@ class OpenRouterProvider(BaseProvider):
         messages: list[Message],
         on_token=None,
     ) -> LLMResponse:
-        """Отправляет запрос с retry на 429/5xx. 3 попытки, backoff 1s→2s→4s."""
+        """Отправляет запрос с retry на 429/5xx и обрыв стрима. 3 попытки, backoff 1s→2s→4s."""
         last_exc: Exception | None = None
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             try:
@@ -71,6 +71,19 @@ class OpenRouterProvider(BaseProvider):
                 print(
                     f"[openrouter] {status} на попытке {attempt}/{self.MAX_ATTEMPTS}, "
                     f"жду {wait:.1f}s",
+                    flush=True,
+                )
+                last_exc = e
+                time.sleep(wait)
+            except httpx.RemoteProtocolError as e:
+                # Обрыв стрима: соединение закрыто до/во время чтения.
+                # Ретраим всегда (статуса нет), после MAX_ATTEMPTS — raise.
+                if attempt == self.MAX_ATTEMPTS:
+                    raise
+                wait = 2 ** (attempt - 1)
+                print(
+                    f"[openrouter] RemoteProtocolError на попытке "
+                    f"{attempt}/{self.MAX_ATTEMPTS}, жду {wait:.1f}s: {e}",
                     flush=True,
                 )
                 last_exc = e
