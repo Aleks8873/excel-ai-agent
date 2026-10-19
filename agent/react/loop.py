@@ -290,13 +290,22 @@ class ReActLoop:
         return uniq
 
     def _file_exists(self, rel_path: str, min_mtime: float | None = None) -> bool:
-        """Проверяет, что файл реально создан. Ищет в корне и в output/."""
+        """Проверяет, что файл реально создан. Ищет в корне и в output/.
+
+        min_mtime — если задан, файл должен быть СВЕЖИМ (mtime >= min_mtime).
+        Работает и для абсолютных, и для относительных путей: старый файл
+        в output/ от прошлого прогона не должен приниматься за новый.
+        """
         from pathlib import Path
         p = Path(rel_path)
 
-        # Если путь абсолютный — проверяем как есть
         if p.is_absolute():
-            return p.exists()
+            # Абсолютный путь: проверяем как есть, но с учётом min_mtime.
+            if not p.exists():
+                return False
+            if min_mtime is not None and p.stat().st_mtime < min_mtime:
+                return False
+            return True
 
         # Убираем префикс output/ для проверки в обоих местах
         rel = rel_path
