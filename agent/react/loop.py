@@ -60,6 +60,8 @@ Final Answer: <финальный ответ>
 
 21. Если в задаче есть слова «формула», «пересчёт», «динамический», «живой отчёт» — используй write_excel с параметром formulas (dict: ячейка → формула) и formulas_mode="keep". Пример: write_excel(path="report_formulas.xlsx", data=[...], formulas={"B6": "=SUM(B2:B5)"}, formulas_mode="keep"). НЕ пиши статичные числа, если клиент просит формулы.
 
+24. **write_excel, read_excel, create_report, read_csv, read_file, list_dir — это Action (инструменты ReAct), НЕ Python-функции.** Вызывай их ТОЛЬКО через `Action: <имя>` + `Action Input: {...}`. НЕ пиши `from agent.tools import write_excel` внутри `run_python` — это даст ImportError (write_excel — это Tool-класс, не функция). run_python — ТОЛЬКО для pandas/openpyxl: прочитал данные, почистил, посчитал, вывел через print, при необходимости сохранил через df.to_excel(...). Финальную таблицу в output/*.xlsx пиши ТОЛЬКО через `Action: write_excel`. Если run_python вернул ImportError про write_excel/create_report — НЕ повторяй run_python, переключись на `Action: write_excel`.
+
 # Пример с записью файла
 
 User: Прочитай a.bas, исправь ошибки, сохрани в output/a_fixed.bas

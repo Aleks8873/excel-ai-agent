@@ -586,7 +586,19 @@ class RunPythonTool(BaseTool):
         with tempfile.NamedTemporaryFile(
             mode="w", suffix=".py", dir=self.output_dir, delete=False, encoding="utf-8"
         ) as f:
-            f.write(shim + "\n" + code.lstrip() + "\n")
+            # Корень проекта в sys.path: иначе "from agent.tools import ..."
+            # в run_python падает ModuleNotFoundError: No module named 'agent'
+            # (sys.path[0] = каталог скрипта output/, а не корень). С корнем
+            # модель получает точную ошибку: ImportError: cannot import name
+            # 'write_excel' from 'agent.tools' — write_excel это Tool, не функция.
+            f.write(
+                shim
+                + "\n"
+                + "import sys as _sys\n"
+                + "_sys.path.insert(0, " + repr(str(self.work_dir)) + ")\n"
+                + code.lstrip()
+                + "\n"
+            )
             script_path = Path(f.name)
 
         # Окружение: UTF-8 и venv в PATH
