@@ -200,8 +200,17 @@ class WriteExcelTool(BaseTool):
 
             for sh, rows in data_by_sheet.items():
                 if append and target.exists() and sh in wb.sheetnames:
-                    wb.remove(wb[sh])
-                if first and not (append and target.exists()):
+                    # Дописываем в существующий лист, НЕ удаляя его.
+                    ws = wb[sh]
+                    # Пропускаем заголовок, если первая строка rows совпадает с ws[1].
+                    if rows and ws.max_row >= 1:
+                        header = [c.value for c in ws[1]]
+                        first_row = list(rows[0]) if isinstance(rows[0], (list, tuple)) else [rows[0]]
+                        def _norm(c):
+                            return str(c) if c is not None else ""
+                        if [_norm(c) for c in first_row] == [_norm(c) for c in header]:
+                            rows = rows[1:]
+                elif first and not (append and target.exists()):
                     ws = wb.active
                     ws.title = sh
                     first = False
@@ -454,14 +463,32 @@ class ReadCsvTool(BaseTool):
             )
 
         lines = text.splitlines()
+
+        # Автоопределение разделителя, если delimiter не задан явно (или ",").
+        effective_delim = delimiter
+        if delimiter in (",", "", None) and lines:
+            head = lines[0]
+            counts = {d: head.count(d) for d in (",", ";", "\t", "|")}
+            best = max(counts, key=counts.get)
+            if counts[best] > 0:
+                effective_delim = best
+
         result = [
             f"Файл: {p.name}",
             f"Всего строк: {len(lines)}",
+            f"Разделитель: {effective_delim!r}",
             "",
         ]
 
         for i, line in enumerate(lines[:max_rows]):
-            result.append(line)
+            if effective_delim in (",", ";", "|") or effective_delim == "\t":
+                parts = line.split(effective_delim)
+                if len(parts) > 1:
+                    result.append(" | ".join(parts))
+                else:
+                    result.append(line)
+            else:
+                result.append(line)
 
         if len(lines) > max_rows:
             result.append(f"... (показано {max_rows} из {len(lines)})")
