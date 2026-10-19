@@ -217,6 +217,41 @@ def _parse_action_input(raw: str) -> dict:
     return {"_raw": raw}
 
 
+def _json_objects(text: str) -> list[dict]:
+    """Возвращает все JSON-объекты верхнего уровня из текста, по порядку.
+
+    Нужен для случаев, когда модель пишет несколько JSON подряд:
+        {"Action": ...}
+
+        {"Action": ...}
+    json.loads на такой строке падает с "Extra data", а raw_decode — нет:
+    он парсит первый объект и возвращает позицию конца, дальше идём циклом.
+    Строковые литералы внутри JSON (с "{" или "}") не мешают: raw_decode
+    сам отслеживает кавычки и экранирование.
+    """
+    if not text:
+        return []
+    decoder = json.JSONDecoder()
+    objs: list[dict] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        # Ищем начало следующего объекта — первый "{"
+        while i < n and text[i] != "{":
+            i += 1
+        if i >= n:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if isinstance(obj, dict):
+            objs.append(obj)
+        i = end
+    return objs
+
+
 def parse_react(text: str) -> ReActStep:
     """Парсит ответ модели в ReActStep. Понимает text-формат и JSON."""
     step = ReActStep(raw=text)
@@ -232,25 +267,19 @@ def parse_react(text: str) -> ReActStep:
         stripped = re.sub(r"\s*```$", "", stripped)
         stripped = stripped.strip()
     if "{" in stripped:
-        # Парсим stripped как один JSON. Если модель написала префикс до "{" —
-        # пробуем парсить от первого "{". Валидный JSON с переносами не режем.
-        candidates = [stripped]
-        if not stripped.lstrip().startswith("{"):
-            idx = stripped.find("{")
-            if idx > 0:
-                candidates.append(stripped[idx:])
+        # Собираем ВСЕ JSON-объекты из ответа (raw_decode в цикле).
+        # Это чинит случай "два JSON подряд": json.loads падает с Extra data,
+        # а нам нужен первый валидный объект с Action/Final Answer.
+        # Префикс до "{" (Thought: ... {...}) обрабатывается автоматически:
+        # _json_objects пропускает всё до первого "{".
+        objects = _json_objects(stripped)
         obj = None
-        for cand in candidates:
-            try:
-                parsed = json.loads(cand)
-                if isinstance(parsed, dict):
-                    if any(k in parsed for k in ("Action", "action", "Final Answer", "final_answer", "final")):
-                        obj = parsed
-                        break
-                    if obj is None:
-                        obj = parsed
-            except json.JSONDecodeError:
-                continue
+        for parsed in objects:
+            if any(k in parsed for k in ("Action", "action", "Final Answer", "final_answer", "final")):
+                obj = parsed
+                break
+            if obj is None:
+                obj = parsed
         if obj is not None:
             # Thought
             for k in ("Thought", "thought"):
