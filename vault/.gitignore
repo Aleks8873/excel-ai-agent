@@ -1,0 +1,6 @@
+memory/
+.obsidian/plugins/git-vault-sync/
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.trash/
+.DS_Store
