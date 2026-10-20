@@ -580,6 +580,13 @@ class RunPythonTool(BaseTool):
             "            cmd = [_sys.executable] + list(cmd[1:])\n"
             "    return _real_run(cmd, *a, **kw)\n"
             "_sp.run = _patched_run\n"
+            "_real_popen = _sp.Popen\n"
+            "def _patched_popen(cmd, *a, **kw):\n"
+            "    if isinstance(cmd, (list, tuple)) and cmd:\n"
+            "        if cmd[0] in ('python', 'python.exe', 'python3', 'python3.exe'):\n"
+            "            cmd = [_sys.executable] + list(cmd[1:])\n"
+            "    return _real_popen(cmd, *a, **kw)\n"
+            "_sp.Popen = _patched_popen\n"
         )
 
         # Пишем во временный файл в output/ (виден, удаляется в finally)
