@@ -591,3 +591,44 @@ PowerShell 5.1 — команды копировать по одной. Не б�
 3. Fallback на середине задачи опасен (битый файл) — либо перезапуск с нуля, либо не срабатывать после первого `write_file`.
 4. `pricing` в `config.yaml` устарел (старые ключи, не совпадают с реестром) — не критично, OpenRouter возвращает cost в ответе, но актуализировать при задаче про расходы.
 5. Таймаут на шаг / ранний выход по созданию файла.
+
+## 🆕 Сессия 2026-10-20 (HEAD `e6f8f82`)
+
+**Факт: `super` (`nvidia/nemotron-3-super-120b-a12b:free`) серверно сломан — `404` на `/chat/completions`.**
+`GET /v1/models` модель есть, `POST /chat/completions` → `404`. Это issue NVIDIA/OpenRouter (подтверждено в GitHub), **не наш код**. `trust_env`, ключ, `load_dotenv` — в порядке (200 на `/models`, ключ 73). **Рабочая замена — `ultra` (`nvidia/nemotron-3-ultra-550b-a55b:free`).**
+
+**`bizpack 0.1.3` встроен — автоматическая очистка `pd.read_excel`.**
+- `agent/tools/data.py`: `normalize_df(df, empty=False)` + `read_excel_clean(path)` (`df308d5`). `bizpack` переименовывает колонки в `col_0..col_N` — возвращаем исходные имена по позиции, только если `len` совпадает и все `col_*` (иначе `raise`). Полностью пустые строки не дропаем (`empty=False`), считаем в `attrs['dropped_empty']`.
+- `run_python` shim (`e6f8f82`): `sys.path` до shim, `pd.read_excel` → `_clean_read_excel` (сохраняет `_real_read_excel` до подмены, без рекурсии). Модель пишет `pd.read_excel(...)` — данные чистятся автоматически: `strip`, `datetime`, `NaN`, `#REF!` → `NaN`, имена сохранены.
+- **Строки не теряются** (факт: `raw 65 → clean 65`, `lost: 0`); 4 полностью пустых — `attrs['dropped_empty'] = 2` (Q1), решение за вызывающим.
+
+**Ultra 5/5, `bizpack` ускоряет:**
+
+| Конфиг | result | steps | time | tokens |
+|---|---|---|---|---|
+| Ultra без `bizpack` | 5/5 | 20 | 325s | 273k↑ |
+| **Ultra + `bizpack`** | **5/5** | **10** | **120s** | **82k↑** |
+| Ultra + `bizpack`, prompt **без** подсказки `formulas` | 5/5 | 14 | 293s | 146k↑ |
+
+**Eval `excel_report_formulas_real`:**
+- prompt **без** подсказки `formulas={...}` — модель **сама** делает 25 формул: `Pivot!B2:E5` = `=SUMIFS(Data!D:D,Data!A:A,Pivot!A2,Data!C:C,Pivot!B$1)`, `F2:F5` = `=SUM(B2:E2)`, `B6:F6` = `=SUM(B2:B5)`, `F6` = `=SUM(F2:F5)`. `Pivot!F6 = 3964406` (эталон ±2%).
+- `min_formulas: 9 → 25` (эталон ужесточён по факту: модель сама делает 25).
+- `formula_pattern` **не добавляем** — сравнение с эталоном достаточно; вернёмся при регрессе.
+- **В бою (`/agent`) `min_formulas` нет** — там только `no_formula_errors` + `total_cell` ±2%. `min_formulas` — только эталон eval.
+
+**Фиксы 20.10:**
+- `fix(router)`: `_check_limit` до запроса (#33), fallback логирует расход и `spent_today_usd` (#34) — `8f3773c`.
+- `fix(tools)`: `run_python` shim покрывает `Popen` (`16372a2`).
+- `fix(eval)`: очистка `output/` — `*.json`, `*.bas` тоже (`4d1ce23`); `TEMP: skill off` для проверок (вернуть после сокращения skill).
+- `chore`: `test_*.py` → `tests/manual/` (`23a1d2c`); `web/` удалён (`534c216`); `list_models.py`/`_gen_dirty.py` → `scripts/` (untracked, в `.gitignore` — не в git).
+
+**`formulas 1.3.4`** — 645+ функций, 90.1% Excel: `SUMIFS`/`SUM`/`IF`/`VLOOKUP`/`INDEX`/`MATCH`/`TEXT`/`DATE` — есть. Database/Web/Cube — нет (не критично для агента).
+
+**Открыто на следующую сессию:**
+1. **Skill сократить** — с `bizpack` skill раздувает прогон (Super с skill: 1124s/928k). С `bizpack` большая часть очистки уже в коде. Проверить Ultra + `bizpack` + skill (убрать `TEMP`), факт: шаги/время/токены. Если раздувает — сократить skill до минимума (или убрать блоки, дублирующие `bizpack`).
+2. `loop.py` — ретрай на `reasoning_exhausted` (диагностика есть, решения нет).
+3. `parser.py` — `_strip_trailing_quote` (косметика, редко).
+4. `main.py` — `history[0]` не обновляется после `/agent`; `except` → `history.pop()` может срезать `assistant`.
+5. `snapshot_727991f.md` — в git (оставить/удалить).
+6. `super` — мониторить восстановление (issue NVIDIA), вернуть при 200.
+
