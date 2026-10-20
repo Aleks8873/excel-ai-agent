@@ -32,6 +32,44 @@ def _referenced_sheets(formula: str) -> set[str]:
     return {m.group(1).strip().lower() for m in _SHEET_REF_RE.finditer(cleaned)}
 
 
+# ------------------------------------------------------- bizpack normalize
+
+def normalize_df(df, empty=False):
+    """Очистка грязного DataFrame через bizpack.
+
+    bizpack переименовывает колонки в col_0..col_N — возвращаем исходные
+    имена по позиции, только если len совпадает и все col_* (иначе raise:
+    bizpack удалил/переставил колонку, позиционное переименование опасно).
+    Полностью пустые строки не дропаем (empty=False) — считаем в
+    attrs['dropped_empty'], решение за вызывающим.
+    """
+    import bizpack as bp
+    orig_cols = list(df.columns)
+    n_raw = len(df)
+    clean = bp.clean(df.copy(), empty=empty)
+    if len(clean.columns) == len(orig_cols) and all(str(c).startswith("col_") for c in clean.columns):
+        clean.columns = orig_cols
+    else:
+        raise RuntimeError(
+            f"bizpack изменил число/порядок колонок: было {len(orig_cols)}, стало {len(clean.columns)}"
+        )
+    if not empty:
+        key_cols = [c for c in orig_cols if c in ("Менеджер", "Сумма")]
+        if key_cols:
+            dropped = int(clean[key_cols].isna().all(axis=1).sum())
+            clean.attrs["dropped_empty"] = dropped
+    clean.attrs["rows_raw"] = n_raw
+    clean.attrs["rows_clean"] = len(clean)
+    return clean
+
+
+def read_excel_clean(path, **kwargs):
+    """pd.read_excel + normalize_df."""
+    import pandas as _pd
+    df = _pd.read_excel(path, **kwargs)
+    return normalize_df(df)
+
+
 # ---------------------------------------------------------------- read_excel
 
 class ReadExcelTool(BaseTool):
