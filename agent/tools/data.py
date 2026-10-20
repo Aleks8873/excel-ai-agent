@@ -625,6 +625,13 @@ class RunPythonTool(BaseTool):
             "            cmd = [_sys.executable] + list(cmd[1:])\n"
             "    return _real_popen(cmd, *a, **kw)\n"
             "_sp.Popen = _patched_popen\n"
+            "import pandas as _pd\n"
+            "_real_read_excel = _pd.read_excel\n"
+            "def _clean_read_excel(*a, **kw):\n"
+            "    df = _real_read_excel(*a, **kw)\n"
+            "    from agent.tools.data import normalize_df\n"
+            "    return normalize_df(df)\n"
+            "_pd.read_excel = _clean_read_excel\n"
         )
 
         # Пишем во временный файл в output/ (виден, удаляется в finally)
@@ -637,10 +644,11 @@ class RunPythonTool(BaseTool):
             # модель получает точную ошибку: ImportError: cannot import name
             # 'write_excel' from 'agent.tools' — write_excel это Tool, не функция.
             f.write(
-                shim
-                + "\n"
-                + "import sys as _sys\n"
+                # sys.path ДО shim: shim импортирует agent.tools.data (read_excel_clean)
+                "import sys as _sys\n"
                 + "_sys.path.insert(0, " + repr(str(self.work_dir)) + ")\n"
+                + shim
+                + "\n"
                 + code.lstrip()
                 + "\n"
             )
