@@ -195,12 +195,15 @@ class Router:
         if choice == "local":
             payload = self._inject_memory(payload, last_user)
 
+        # Лимит проверяем ДО запроса: если уже на лимите — не тратим
+        # деньги на ещё один вызов и не логируем расход, которого не было.
+        self._check_limit()
+
         try:
             response = provider.chat(payload)
             cost = self._calc_cost(response, provider.name, response.model)
             self.spent_today_usd += cost
             self._log_expense(response, provider.name, cost)
-            self._check_limit()
             return choice, response
         except Exception as exc:
             # Приватный запрос не отправляем в облако как fallback.
@@ -219,5 +222,9 @@ class Router:
                 fb_choice = "local" if choice == "cloud" else "cloud"
                 fb_payload = self._prepare_payload(messages, fb_choice)
                 response = fallback.chat(fb_payload)
+                # Fallback тоже тратит деньги: логируем расход и увеличиваем счётчик
+                fb_cost = self._calc_cost(response, fallback.name, response.model)
+                self.spent_today_usd += fb_cost
+                self._log_expense(response, fallback.name, fb_cost)
                 return fb_choice, response
             raise
