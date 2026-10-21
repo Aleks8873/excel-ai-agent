@@ -57,12 +57,13 @@ class OpenRouterProvider(BaseProvider):
         self,
         messages: list[Message],
         on_token=None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Отправляет запрос с retry на 429/5xx и обрыв стрима. 3 попытки, backoff 1s→2s→4s."""
         last_exc: Exception | None = None
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             try:
-                return self._chat_once(messages, on_token=on_token)
+                return self._chat_once(messages, on_token=on_token, reasoning_effort=reasoning_effort)
             except httpx.HTTPStatusError as e:
                 status = e.response.status_code
                 if status not in self.RETRYABLE_STATUS or attempt == self.MAX_ATTEMPTS:
@@ -98,6 +99,7 @@ class OpenRouterProvider(BaseProvider):
         self,
         messages: list[Message],
         on_token=None,
+        reasoning_effort: str | None = None,
     ) -> LLMResponse:
         """Одна попытка запроса (без retry)."""
         if not self.api_key:
@@ -115,6 +117,8 @@ class OpenRouterProvider(BaseProvider):
             "stream": True,
             "max_tokens": self.max_tokens,
         }
+        if reasoning_effort:
+            payload["reasoning"] = {"effort": reasoning_effort}
 
         t0 = time.time()
         chunks: list[str] = []
