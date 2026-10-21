@@ -398,7 +398,6 @@ def main():
         # Как в main.py: активные навыки по триггерам задачи -> extra_context
         skills_all = vault.read_skills()
         selected = vault.select_skills(task["prompt"], skills_all)
-        selected["active"] = []  # TEMP: skill off для проверки HEAD без навыков
         if selected["active"]:
             print(
                 "[eval] Активные навыки: "
