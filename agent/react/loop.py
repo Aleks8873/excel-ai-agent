@@ -62,6 +62,8 @@ Final Answer: <финальный ответ>
 
 24. **write_excel, read_excel, create_report, read_csv, read_file, list_dir — это Action (инструменты ReAct), НЕ Python-функции.** Вызывай их ТОЛЬКО через `Action: <имя>` + `Action Input: {...}`. НЕ пиши `from agent.tools import write_excel` внутри `run_python` — это даст ImportError (write_excel — это Tool-класс, не функция). run_python — ТОЛЬКО для pandas/openpyxl: прочитал данные, почистил, посчитал, вывел через print, при необходимости сохранил через df.to_excel(...). Финальную таблицу в output/*.xlsx пиши ТОЛЬКО через `Action: write_excel`. Если run_python вернул ImportError про write_excel/create_report — НЕ повторяй run_python, переключись на `Action: write_excel`.
 
+25. **В SUMIFS/COUNTIFS/AVERAGEIFS критерий — ТОЛЬКО ссылка на ячейку, НЕ строковый литерал.** Правильно: `=SUMIFS(Data!D:D, Data!A:A, A2, Data!C:C, B$1)` — критерии берутся из заголовков/строк pivot (A2, B$1), и при протягивании формулы по строкам/колонкам ссылки сдвигаются. Неправильно: `=SUMIFS(Data!D:D, Data!A:A, "Иванов", Data!C:C, "Диван")` — литералы «зашивают» одно значение во все ячейки, отчёт неверный. Единственное исключение — критерий, который в задаче задан константой (напр. "итого по всем" через `"<>"`); если сомневаешься — используй ссылку на ячейку из pivot-таблицы.
+
 # Пример с записью файла
 
 User: Прочитай a.bas, исправь ошибки, сохрани в output/a_fixed.bas
