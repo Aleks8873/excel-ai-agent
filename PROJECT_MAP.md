@@ -204,27 +204,10 @@ D:\Агент
 - `scripts/run_evals.py` — очистка `output/` перед прогоном (удаление `report.xlsx`, `clean_sales.csv`, `report_extra.xlsx`).
 - **Результат: Super 4/4** (8 шагов, 122s, `final_answer`, сумма 3 905 785).
 
-**P0.2.2 — убран (2026-10-17, коммит `2c3775f`):**
-- Reasoning-fallback (`content = reasoning`) вредил Super (подставлял размышления вместо структурированного ответа).
-- Ultra/North он не спасал (всё равно `model_broken`).
-- Убран. Ultra/North → `model_broken` → fallback на Super (P0.2.3).
-
 **P2 — расходы ReAct (2026-10-17, коммиты `277e971`, `90d74a7`):**
 - P2.1/P2.4: логирование расходов в `ReActLoop._log_expense()` (6 вызовов на все `return`). Работает и в CLI, и в eval.
 - P2.2: проверка `daily_limit_usd` до запуска ReAct (`main.py`).
 - P2.3: `expenses/` исключён из RAG (`vault.search`).
-
-**F — косметика (2026-10-17):**
-- F.1: `max_steps=20` в `main.py`.
-- F.2: убран STDOUT Dumont из Observation (мог содержать `/app/`).
-- F.3: убран мёртвый блок в `WriteFileTool`.
-- F.4: trailing whitespace в `router.py`.
-
-**Правило 20 + жёсткая очистка (2026-10-17, коммит `25cf206`):**
-- `vault/skills/excel_processing.md` — блок «Обязательная очистка (НЕ ПРОПУСКАТЬ)»: `strip()`, `drop_duplicates()`, `to_numeric`, `to_datetime(dayfirst=True)`, `dropna`.
-- `REACT_SYSTEM_PROMPT` — правило 20: «Перед агрегацией ОБЯЗАТЕЛЬНО почисти строковые колонки, проверь `nunique()` до и после».
-- `scripts/run_evals.py` — очистка `output/` перед прогоном (удаление `report.xlsx`, `clean_sales.csv`, `report_extra.xlsx`).
-- **Результат: Super 4/4** (8 шагов, 122s, `final_answer`, сумма 3 905 785).
 
 **P0.3 — frozen eval (2026-10-17, коммит `d6b10b7`):**
 - `tests/evals/tasks/excel_report.json` — метаданные задачи (эталон суммы 3 964 406, допуск ±2%).
