@@ -2,7 +2,7 @@
 
 name: vba_analysis
 description: Анализ VBA-макросов для Excel
-triggers: [vba, макрос, macro, excel, sub, dim, range, ячейка, workbook, worksheet, .bas, ошибки, проверь, отладка, debug]
+triggers: [vba, макрос, macro, sub, dim, workbook, worksheet, .bas]
 
 ---
 
