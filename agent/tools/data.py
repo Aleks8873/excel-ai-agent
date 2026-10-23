@@ -32,6 +32,41 @@ def _referenced_sheets(formula: str) -> set[str]:
     return {m.group(1).strip().lower() for m in _SHEET_REF_RE.finditer(cleaned)}
 
 
+def _formula_has_sumifs_literals(formula: str) -> tuple[bool, str]:
+    """Проверяет, есть ли в SUMIFS/COUNTIFS/AVERAGEIFS строковый литерал-критерий.
+
+    Правило 25: критерий должен быть ссылкой на ячейку (A2, B$1),
+    не литералом ("Иванов"). Исключение — операторы сравнения
+    ("<>", ">0", "<=100") — это не литеральные значения, а условия.
+
+    Возвращает (has_literal, detail), где detail — короткое описание
+    первой найденной проблемы (для сообщения модели).
+    """
+    if not isinstance(formula, str):
+        return False, ""
+    text = formula
+    func_re = _re.compile(r"\b(SUMIFS|COUNTIFS|AVERAGEIFS)\s*\(", _re.IGNORECASE)
+    literal_re = _re.compile(r'"([^"]*)"')
+    for m in func_re.finditer(text):
+        # Найти парную закрывающую скобку с учётом вложенности.
+        i = m.end()
+        depth = 1
+        while i < len(text) and depth > 0:
+            if text[i] == "(":
+                depth += 1
+            elif text[i] == ")":
+                depth -= 1
+            i += 1
+        inner = text[m.end():i - 1]
+        for lm in literal_re.finditer(inner):
+            val = lm.group(1).strip()
+            # Операторы сравнения — допустимы.
+            if val and val[0] in "<>=!":
+                continue
+            return True, f"{m.group(1).upper()} с литералом {chr(34)}{val}{chr(34)}"
+    return False, ""
+
+
 # ------------------------------------------------------- bizpack normalize
 
 def normalize_df(df, empty=False):
@@ -195,6 +230,27 @@ class WriteExcelTool(BaseTool):
                 data_by_sheet[str(sh)] = list(rows)
         else:
             data_by_sheet = {sheet: list(data)}
+
+        # Правило 25: критерии SUMIFS/COUNTIFS/AVERAGEIFS — ссылки на ячейки, не литералы.
+        # Если модель пишет SUMIFS(..., "Иванов", ...) — отчёт "залипает" на одном значении.
+        # Возвращаем ok=False, чтобы модель переделала на ссылки (A2, B$1).
+        if formulas:
+            for sh_key, fdict in (
+                formulas.items() if any(isinstance(v, dict) for v in formulas.values()) else [(sheet, formulas)]
+            ):
+                for cell, f in fdict.items():
+                    has_lit, detail = _formula_has_sumifs_literals(f)
+                    if has_lit:
+                        return ToolResult(
+                            ok=False, content="",
+                            error=(
+                                f"{sh_key}!{cell}: {detail}. "
+                                f"Критерии SUMIFS/COUNTIFS/AVERAGEIFS должны быть ссылками "
+                                f"на ячейки (A2, B$1), не литералами. Переделай: критерий — "
+                                f"ячейка заголовка pivot (A2 для строки, B$1 для колонки). "
+                                f"Если нужен \"итого по всем\" — используй \"<>\" как оператор."
+                            ),
+                        )
 
         # Проверка: формулы ссылаются только на существующие листы data.
         # Иначе formulas вернёт "Worksheet DATA does not exist" и #REF!/0 вместо суммы.
