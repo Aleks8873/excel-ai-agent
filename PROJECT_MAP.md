@@ -208,38 +208,13 @@ D:\Агент
 ## 💰 Экономика
 **Актуально:** `pricing` — в `config.yaml` (и в ответе OpenRouter `usage.cost`). Таблица цен здесь устаревает за недели, поэтому не держим её в карте. Free-модели: `ultra`, `lightning`; локальная: `qwen2.5-coder:3b` (ноут) / `7b` (стационар). Лимит: `daily_limit_usd: 0.50` в `config.yaml`. Расходы ReAct пишутся в `vault/memory/expenses/`.
 ## 🔴 Приоритет 0 — Устойчивость к отключению моделей
-
 **Причина:** 94% миграций — правка model ID в исходниках; модели отключают внезапно (Google — 28 дней, бывает 3 дня). Уже в зоне риска: `apodex/apodex-1.1-mini:free` (умерла), Nemotron free.
 
-**0.1. Реестр моделей**
-- Создать `config/models.yaml` (или секцию `models:` в `config.yaml` — решить).
-- Поля: `id`, `provider`, `flag`, `deprecation_date`, `status` (active/retired/risk), `fallback`.
-- Вынести model ID из `main.py`, `router.py`.
-- Router: `retired` или 404 → переключение на fallback.
+**0.1. Реестр моделей — частично:** `lightning` добавлена, `laguna_s`/`laguna_xs` убраны. Осталось: `config/models.yaml` (поля `id`/`provider`/`flag`/`deprecation_date`/`status`/`fallback`); вынести ID из `main.py`/`router.py`; `router` → `retired`/404 → fallback; `super` → `ultra` в дефолте (#20/#24).
 
-**0.2. Fallback на каждый флаг**
-- В реестре — запасная для каждой.
-- `OpenRouterProvider`: 404 на model → fallback.
-- Распространить на ReAct (сейчас только в `Router._get_fallback`).
+**0.4. Мониторинг deprecations — отложено:** `scripts/check_deprecations.py`, раз в неделю: `GET /models` (OpenAI/Anthropic/Google/OpenRouter), сравнение с реестром, алерт при риске.
 
-**0.3. Frozen eval (эталонные наборы)**
-- `tests/evals/` — задачи + ожидаемые результаты + проверяемые критерии.
-- Датасеты:
-  - Bluefin manipulation (7 задач, `Longitude-Labs/bluefin-release`) — вход .xlsx → golden_output.
-  - Dados sujos em Excel (Kaggle, 10 000 строк) — массовая грязь.
-  - sales_dirty.xlsx (GitHub, 63 строки) — быстрый smoke-тест.
-  - SpreadsheetBench 2 — финальный сложный тест.
-  - BankerToolBench — 2–3 задачи для сложных сценариев.
-- Скрипт: `scripts/run_evals.py`.
-- Причина: 4.5% команд проверяют качество при смене модели → 8% «тихих сбоев».
-
-**0.4. Мониторинг deprecations (отложено)**
-- `scripts/check_deprecations.py`, раз в неделю.
-- Парсит OpenAI / Anthropic / Google / OpenRouter `/models`.
-- Сравнивает с `models.yaml`, алерт при риске.
-
----
-
+**Сделано (в таблице «Что сделано»):** 0.2 (fallback на каждый флаг, `OpenRouterProvider` 404 → fallback), 0.3 (frozen eval: `excel_report.json`, `run_evals.py`).
 ## 🎯 План на следующую сессию
 
 ### 🔴 Этап A — Тест 3 новых моделей vs Nemotron
