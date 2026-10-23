@@ -216,68 +216,29 @@ D:\Агент
 
 **Сделано (в таблице «Что сделано»):** 0.2 (fallback на каждый флаг, `OpenRouterProvider` 404 → fallback), 0.3 (frozen eval: `excel_report.json`, `run_evals.py`).
 ## 🎯 План на следующую сессию
+### 🔴 Активное (продолжить)
+1. **#9** — `empty_reason` в `ReActLoop`: различать `broken` / `reasoning_exhausted` / `content_filter`. Сейчас все три идут в счётчик «3 пустых → model_broken/fallback»; `reasoning_exhausted` и `content_filter` — не повод для fallback (модель не сломана), а повод завершить с осмысленным сообщением.
+2. **Баг Ultra** — нестабильно теряет строки при очистке (~50% прогонов: 1.57M / 2.49M / 1.61M / 3.96M). Известен, не связан с A/B. Решение: валидация `len(df)` до/после очистки в `normalize_df` (по образцу `attrs['dropped_empty']`), либо правило в skill.
+3. **Сжатие skill** `excel_processing.md` — с `bizpack` блоки «Обязательная очистка»/«Похожие фамилии» дублируют код. Факт: Ultra + bizpack + skill = 14 шагов, 717s, 172k↑ (1.9× по токенам к skill off).
 
-### 🔴 Этап A — Тест 3 новых моделей vs Nemotron
+### 🟡 Отложено (по решению)
+- **#7** — `reasoning_effort` временно отключён (не «мёртвый»): `low` режет токены в 4×, но ломает качество (0/5). Проброс в `loop.py` — отдельная задача.
+- **#20/#24** — `super` в реестре `active`, но 404. Дефолт роутера = `super`. Фикс: `providers.get("good") or providers.get("ultra") or next(...)`.
+- **0.1** — реестр моделей: вынести ID из `main.py`/`router.py` в `config/models.yaml`; `super` → `ultra` в дефолте.
+- **0.4** — `scripts/check_deprecations.py` (мониторинг `/models`).
 
-1. Добавить в `main.py` флаги:
-   - `--cloud-north` → `cohere/north-mini-code:free`
-   - `--cloud-laguna-s` → `poolside/laguna-s-2.1:free`
-   - `--cloud-laguna-xs` → `poolside/laguna-xs-2.1:free`
-2. Одна задача (Excel-отчёт из PROJECT_MAP).
-3. Метрики: шаги, время, результат (✅/❌), зацикливания.
-4. Ограничение квоты: 50 запросов/день на free-модели.
-5. Сравнить с Nemotron Super/Ultra.
-
-### 🔴 Этап B — P0.1 (реестр моделей)
-
-**P0.2 — сделан (коммит `8629113`).**
-
-**P0.1 — следующий:**
-1. Создать `config/models.yaml` (или секцию `models:` в `config.yaml`).
-2. Поля: `id`, `provider`, `flag`, `deprecation_date`, `status`, `fallback`.
-3. Вынести model ID из `main.py`.
-4. Super — `active`, Ultra/North — `risk` (reasoning), Laguna — `risk` (429), local_7b — `local`.
-5. Router: `retired` или 404 → fallback.
-
-### 🔴 Этап C — P1 (формулы) — **СЛЕДУЮЩИЙ**
-
-### 🔴 Этап C — P1 (формулы) — **done (2026-10-18)**
-
-- `formulas` в `requirements.txt`, `write_excel` с `formulas`/`formulas_mode`/`append`.
-- Eval `excel_report_formulas`: Super 4/4.
-- Правило 21/22, skill-блоки.
-- **Следующий:** P2 — сессии ReAct, `loop_detected` порог, чистка `output/`, правило «не объединять фамилии».
-
-### 🟡 Этап D — P0.3 (eval) — **done (2026-10-17)**
-
-- `tests/evals/` — создано, `scripts/run_evals.py` — работает.
-- Super 4/4 на `excel_report`.
-- **Расширение (позже):** скачать Bluefin manipulation (7 задач), Dados sujos (10 000 строк), sales_dirty.xlsx (63 строки), SpreadsheetBench 2, BankerToolBench (2–3 задачи).
-
-### 🟢 Этап E — Средний приоритет
-
-- Обновить `pricing` в `config.yaml`.
-- Расширить `write_excel` — несколько листов.
-- Добавить `rapidfuzz` (опечатки) + `pandera` (валидация).
-- Очистка `output/`.
-- Починить `main.py` кракозябры.
-- Починить мёртвый блок в `WriteFileTool`.
+### 🟢 Средний приоритет
+- Таймаут на шаг / ранний выход по созданию файла (сейчас 717s = 12 мин на задачу).
+- `max_tokens` явно в `OpenRouterProvider` (для reasoning-моделей).
+- Fallback на середине задачи опасен (битый 0-байтный `.xlsx`) — либо перезапуск с нуля, либо не срабатывать после первого `write_file`.
+- Обновить `pricing` в `config.yaml` при задаче про расходы.
+- **Расширить eval датасетами:** Bluefin manipulation (7 задач), Dados sujos (10 000 строк), sales_dirty.xlsx (63), SpreadsheetBench 2, BankerToolBench (2–3).
 
 ### 🔵 Долгосрочно
-
-- TUI на Textual.
-- Обрезка истории ReAct (экономия токенов).
-- Semantic search (Natasha/FAISS).
-- Мультиагентная архитектура.
+- TUI на Textual (`RunEvent`-контракт).
+- Обрезка истории ReAct, semantic search (Natasha/FAISS).
+- Мультиагентность, VBA + Power Query (`pyOpenVBA`, `.xlsm`-тесты).
 - Пуш на GitHub.
-
-### 🟡 Приоритет 3 — VBA + Power Query
-
-1. Установить `pyOpenVBA`.
-2. Инструменты: `read_vba`, `write_vba`, `read_powerquery`, `write_powerquery`.
-3. Обновить скилл `vba_analysis.md`.
-4. Тесты на `.xlsm`.
-
 ---
 
 ## 🆕 Сессия 2026-10-18 (вечер, HEAD `7fe4c83`)
