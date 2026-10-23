@@ -136,115 +136,48 @@ D:\Агент
 ---
 
 ## ✅ Что сделано
+| Блок | Коммит(ы) | Итог |
+|---|---|---|
+| База: роутинг, приватность, счётчик, ObsidianVault, RAG-lite | — | готово |
+| Tools (read-only): `read_file`, `list_dir`, `search_code`, `get_git_log` | — | готово |
+| ReAct: цикл, парсер, CLI `/agent`, защита от зацикливания | — | готово |
+| Excel-стек: `read_excel`, `write_excel`, `read_csv`, `run_python`, `create_report` | — | готово |
+| Windows-фиксы: `-X utf8`, shim `python`, PATH, `PYTHONIOENCODING`/`PYTHONUTF8` | — | готово |
+| Защиты: path traversal, автопроверка файлов, пустой ответ, `loop_detected` | — | готово |
+| Гигиена: `requirements.txt` UTF-16 -> UTF-8, мусор удалён | `258abd5` | — |
+| P0.2 — устойчивость провайдера: retry, fallback, правило 18-19 | `8629113` | работает |
+| Тест 6 моделей: Super — единственная рабочая | — | `tests/model_test_2026-10-17.md` |
+| P0.2.2 — reasoning-fallback убран | `2c3775f` | вредил Super |
+| F — косметика: `max_steps`, убран STDOUT Dumont, `WriteFileTool`, `router.py` | — | — |
+| Правило 20 + жёсткая очистка | `25cf206` | Super 4/4 |
+| P2 — расходы ReAct: `_log_expense`, `daily_limit`, RAG без `expenses/` | `277e971`, `90d74a7` | работает |
+| P0.3 — frozen eval: `excel_report.json`, `run_evals.py` 4 проверки | `d6b10b7`, `1fbe4ef` | Super 4/4 |
+| Правило 18 ослаблено: `create_report` для pivot+chart, `write_excel` для доп. срезов | — | Super 4/4 |
+| P1 — формулы в `write_excel`: `formulas`, `formulas_mode`, `append`; правила 21-22 | `8dd3e66`..`06bd66d` | Super 4/4 |
+| P0-фиксы: `RunPythonTool` shim, `_file_exists` (mtime), парсер (MODEL RAW, снятие двойного экранирования) | `58467bd`, `06bd66d` | — |
+| Боевые прогоны: Super 4 менеджера 3 905 785 OK; DeepSeek 6 менеджеров 4 987 785 WARN | — | — |
+| Гигиена git: `.gitattributes` (LF), `--renormalize` | `13554a5` | — |
+| Реестр: убраны `laguna_s`/`laguna_xs`, добавлена `lightning` (risk) | `d8f11a9`, `7d0ac0d` | — |
+| `run_evals`: очистка `output/` (все `*.xlsx` + `*.csv`), UTF-8 stdout | `16ddf57` | — |
+| Cross-sheet формулы: `formulas 1.3.4` пересчитывает `SUM(Data!B2:B4)` | — | проверено |
+| eval `excel_report_live` (cross-sheet формулы) | `ab29396` | Super 5/5 |
+| `fix(router)`: `_check_limit` до запроса, fallback логирует расход (#33, #34) | `8f3773c` | — |
+| `fix(tools)`: `run_python` shim покрывает `Popen` | `16372a2` | — |
+| `fix(eval)`: очистка `output/` — `*.json`, `*.bas`; TEMP skill off для проверок | `4d1ce23` | — |
+| `chore`: `test_*.py` -> `tests/manual/`, `web/` удалён; `list_models.py`/`_gen_dirty.py` -> `scripts/` | `23a1d2c`, `534c216` | — |
+| `bizpack 0.1.3` встроен: `normalize_df`, `read_excel_clean` | `df308d5` | — |
+| `run_python` shim: `sys.path` до shim, `pd.read_excel` -> `normalize_df` (без рекурсии) | `e6f8f82` | Ultra 5/5, 10 шагов, 120s, 82k |
+| `eval excel_report_formulas_real`: без подсказки формул — модель сама 25 формул | — | Ultra 5/5 |
+| P2.3 — сессии ReAct в `vault/memory/sessions/` | `8ab189d` | работает |
+| P2.4 — правило 23: не объединять похожие фамилии | `91bd56b` | работает |
+| `fix(eval)`: `extra_context` (skills) в `run_evals.py` | `d1d6279` | eval 4/4 |
+| P2.5 — `write_excel` multi-sheet + формулы по листам; `formulas_real` 5/5 | `d8bab13`, `1604e58` | Super 5/5 |
+| Сессия 2026-10-23: правило 25 (SUMIFS-ссылки), валидация `write_excel`, TEMP skill off, `bizpack` в requirements, shim `sheet_name=None` | `24965ca` + 3 | Ultra 5/5 (skill), 4/5 (skill off) |
 
-**База:** роутинг, приватность, счётчик расходов, ObsidianVault, скиллы, RAG-lite.
-
-**Инструменты (read-only):** `read_file`, `list_dir`, `search_code`, `get_git_log`.
-
-**ReAct:** цикл, парсер, CLI `/agent`, фильтр навыков по триггерам, стриминг, `write_file` с `--apply`, защита от зацикливания.
-
-**Excel-стек:**
-- `read_excel` — `.xlsx`, `.xlsm` (с предупреждением про VBA), `.xls`.
-- `write_excel` — только `.xlsx`, **запрет** `.xlsm`.
-- `read_csv` — авто-определение кодировки (utf-8/cp1251) и разделителя.
-- `run_python` — sandbox (timeout 10s), **cwd = корень проекта**.
-- `create_report` (Dumont) — многолистовой отчёт (Data + Pivot + Charts), **автозаполнение неполной pivot нулями**.
-
-**Windows-фиксы:**
-- `-X utf8` в `run_python` (иначе `open()` без encoding → не UTF-8).
-- Shim для `subprocess.run` (`'python'` → `sys.executable`).
-- Вырезание `WindowsApps` из PATH.
-- `PYTHONIOENCODING=utf-8`, `PYTHONUTF8=1`.
-
-**Защиты:**
-- Path traversal — через `relative_to`, не `startswith`.
-- Автопроверка файлов в `ReActLoop` — если модель **обещала** создать файл, но его нет — не принимаем `Final Answer`.
-- Обработка пустого ответа — 3 пустых подряд → `model_broken`, стоп.
-- `loop_detected` — порог `>= 3`.
-- Мёртвый код в parser удалён.
-
-**Скиллы:**
-- `code_style.md`, `communication.md`, `vba_analysis.md`, `excel_processing.md`.
-- Все — UTF-8 без CRLF.
-
-**Гигиена (2026-10-16):**
-- `requirements.txt` перезаписан из UTF-16 LE (BOM+CRLF) в UTF-8 (LF). Коммит `258abd5`.
-- Мусор `PROJECT_SNAPSHOT.txt`, `snapshot.py` удалены.
-
-**P0.2 — устойчивость провайдера (2026-10-17, коммит `8629113`):**
-- `OpenRouterProvider.chat()`: retry на 429/5xx (3 попытки, backoff 1s→2s→4s, `Retry-After`).
-- `_chat_once()`: чтение `delta.reasoning` / `delta.reasoning_content`, fallback `content = reasoning`, если `content` пуст.
-- `ReActLoop`: `fallback_provider` — при `model_broken` (3 пустых подряд) переключение на Super.
-- `main.py`: для всех облачных моделей fallback = `cloud_nemotron_super`.
-- `REACT_SYSTEM_PROMPT`: правила 18-19 — обязательное использование `create_report`, честное сообщение, если недоступен.
-
-**Тест моделей (2026-10-17):**
-- 6 моделей прогнаны на задаче Excel-отчёта. Результаты: `tests/model_test_2026-10-17.md`.
-- **Super — единственная рабочая** (98.5% суммы без fallback).
-- Ultra, North — reasoning + streaming = пустой content.
-- Laguna-s, Laguna-xs — upstream 429 (capacity Poolside).
-- local_7b — 5.5% суммы, только для отладки.
-- P0.2 проверен в бою: Ultra → fallback → Super → `final_answer`.
-
-**P0.2.2 — убран (2026-10-17, коммит `2c3775f`):**
-- Reasoning-fallback (`content = reasoning`) вредил Super (подставлял размышления вместо структурированного ответа).
-- Ultra/North он не спасал (всё равно `model_broken`).
-- Убран. Ultra/North → `model_broken` → fallback на Super (P0.2.3).
-
-
-**F — косметика (2026-10-17):**
-- F.1: `max_steps=20` в `main.py`.
-- F.2: убран STDOUT Dumont из Observation (мог содержать `/app/`).
-- F.3: убран мёртвый блок в `WriteFileTool`.
-- F.4: trailing whitespace в `router.py`.
-
-**Правило 20 + жёсткая очистка (2026-10-17, коммит `25cf206`):**
-- `vault/skills/excel_processing.md` — блок «Обязательная очистка (НЕ ПРОПУСКАТЬ)»: `strip()`, `drop_duplicates()`, `to_numeric`, `to_datetime(dayfirst=True)`, `dropna`.
-- `REACT_SYSTEM_PROMPT` — правило 20: «Перед агрегацией ОБЯЗАТЕЛЬНО почисти строковые колонки, проверь `nunique()` до и после».
-- `scripts/run_evals.py` — очистка `output/` перед прогоном (удаление `report.xlsx`, `clean_sales.csv`, `report_extra.xlsx`).
-- **Результат: Super 4/4** (8 шагов, 122s, `final_answer`, сумма 3 905 785).
-
-**P2 — расходы ReAct (2026-10-17, коммиты `277e971`, `90d74a7`):**
-- P2.1/P2.4: логирование расходов в `ReActLoop._log_expense()` (6 вызовов на все `return`). Работает и в CLI, и в eval.
-- P2.2: проверка `daily_limit_usd` до запуска ReAct (`main.py`).
-- P2.3: `expenses/` исключён из RAG (`vault.search`).
-
-**P0.3 — frozen eval (2026-10-17, коммит `d6b10b7`):**
-- `tests/evals/tasks/excel_report.json` — метаданные задачи (эталон суммы 3 964 406, допуск ±2%).
-- `tests/evals/tasks/excel_report.md` — человекочитаемое описание.
-- `scripts/run_evals.py` — прогон модели на задаче + 4 проверки: `file_exists`, `total_sum_matches`, `has_sheets`, `no_duplicate_managers`.
-- Фикс eval: загрузка `.env` + вывод `Final Answer` при ошибке (коммит `1fbe4ef`).
-- **Результат: Super прошла 4/4** (9 шагов, 283s, `final_answer`, сумма 3 905 785 = 98.5% эталона).
-- **eval — обязательный шаг перед сменой модели.**
-
-**Правило 18 ослаблено (2026-10-17):**
-- Было: «Для Excel-отчётов ОБЯЗАТЕЛЬНО `create_report`, НЕСКОЛЬКО РАЗ для срезов».
-- Стало: «`create_report` для pivot+chart, `write_excel` для доп. срезов (отдельный файл), не пытайся впихнуть три среза в один `create_report`».
-- Причина: Super застревала в размышлениях «три среза vs create_report», выдавала галлюцинации.
-- После ослабления: Super 4/4 на eval.
-
-**P1 — формулы в write_excel (2026-10-18, коммиты `8dd3e66`..`06bd66d`):**
-- `requirements.txt`: `formulas[excel]==1.3.4`.
-- `WriteExcelTool`: `formulas` (dict: ячейка → формула) + `formulas_mode` (`values`/`keep`).
-- `_apply_formulas` — пересчёт, замена на числа (`values`); ловля `#REF!`.
-- `_write_formulas` — запись формул без пересчёта (`keep`).
-- `append` — дописывание листов в существующий файл.
-- Eval `excel_report_formulas` — Super 4/4.
-- Правило 21 (формулы), правило 22 (`read_excel` — превью, >30 строк — `run_python`).
-- Skill `excel_processing.md`: блоки «Формулы» + «Большие данные».
-
-**P0-фиксы (2026-10-18, коммиты `58467bd`, `06bd66d`):**
-- `RunPythonTool`: `shim + "\n" + code.lstrip()` — многострочный код без `IndentationError`.
-- `ReActLoop._file_exists`: `min_mtime >= t_start` — модель не примет старый файл за новый.
-- Парсер: сплит по `MODEL RAW:`, снятие двойного экранирования (`\\"` → `"`).
-
-**Боевые прогоны (2026-10-18):**
-- Super: 4 менеджера, `=SUM(B2:B5)`, `3 905 785` ✅ (эталон 3.96M ±2%).
-- DeepSeek: 6 менеджеров (объединил `Иванов`/`Иванова`), `=SUM(B2:B7)`, `4 987 785` ⚠️ (вне эталона, но честно).
-- Расходы ReAct пишутся (`vault/memory/expenses/2026-10-18.md`, DeepSeek $0.081784).
-
----
-
+**Ключевые решения (детали):**
+- P0.2.2 убран, потому что reasoning-fallback подставлял размышления вместо ответа и вредил Super; Ultra/North он не спасал.
+- P2.5: `WriteExcelTool` принимает `data` как `dict {sheet: rows}` — multi-sheet за один вызов; `formulas` — плоский или вложенный dict.
+- `bizpack 0.1.3`: `normalize_df` автоматически чистит `pd.read_excel` внутри `run_python` (`strip`, `datetime`, `NaN`, имена колонок по позиции).
 ## ⚠️ Известные проблемы
 
 **Решённые:**
