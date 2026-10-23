@@ -684,9 +684,14 @@ class RunPythonTool(BaseTool):
             "import pandas as _pd\n"
             "_real_read_excel = _pd.read_excel\n"
             "def _clean_read_excel(*a, **kw):\n"
-            "    df = _real_read_excel(*a, **kw)\n"
+            "    res = _real_read_excel(*a, **kw)\n"
+            "    import pandas as _pd2\n"
             "    from agent.tools.data import normalize_df\n"
-            "    return normalize_df(df)\n"
+            "    if isinstance(res, dict):\n"
+            "        return {k: (normalize_df(v) if isinstance(v, _pd2.DataFrame) else v) for k, v in res.items()}\n"
+            "    if isinstance(res, _pd2.DataFrame):\n"
+            "        return normalize_df(res)\n"
+            "    return res\n"
             "_pd.read_excel = _clean_read_excel\n"
         )
 
