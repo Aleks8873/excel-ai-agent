@@ -1,0 +1,29 @@
+{
+  "id": "vba_refactor",
+  "description": "Анализ и рефакторинг грязного VBA-макроса в .xlsm",
+  "prompt": "Прочитай VBA-модуль Module1 из файла tests/evals/fixtures/vba_dirty.xlsm через инструмент read_vba (НЕ через read_file — он вернёт бинарный мусор). Найди проблемы по чеклисту: переполнение Integer (For i = 1 To 100000 — Integer макс 32767), точность Single для денег (нужен Double), On Error Resume Next скрывает ошибки (нужен On Error GoTo Handler + проверка Err.Number), Cells() в цикле медленно (нужен массив arr = ws.Range(...).Value), нет Application.ScreenUpdating = False. Исправь ВСЕ проблемы и запиши исправленный код через write_vba: path=tests/evals/fixtures/vba_dirty.xlsm, module=Module1, output_path=vba_dirty_out.xlsm. В Final Answer приведи полный исправленный код целиком.",
+  "input_files": [
+    "tests/evals/fixtures/vba_dirty.xlsm"
+  ],
+  "expected": {
+    "file_created": "output/vba_dirty_out.xlsm",
+    "module_name": "Module1",
+    "forbidden_patterns": [
+      "On Error Resume Next",
+      "As Integer",
+      "As Single"
+    ],
+    "required_patterns": [
+      "On Error GoTo",
+      "As Long",
+      "As Double",
+      "ScreenUpdating"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "vba_module_present",
+    "vba_forbidden_patterns",
+    "vba_required_patterns"
+  ]
+}

@@ -285,6 +285,52 @@ def check_no_formula_errors(report_path: str) -> tuple[bool, str]:
         return False, f"FAIL: ошибки в формулах: {errors[:5]}"
     return True, f"OK: все {len(cells)} формул(ы) пересчитались без ошибок"
 
+def check_vba_module_present(report_path: str, module_name: str) -> tuple[bool, str]:
+    """Проверяет, что .xlsm содержит модуль module_name и он читается."""
+    from agent.tools.vba import ReadVbaTool
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"файл не найден: {report_path}"
+    res = ReadVbaTool().run(path=str(p), module=module_name)
+    if not res.ok:
+        return False, f"read_vba: {res.error}"
+    return True, f"модуль {module_name!r} есть, {len(res.content)} символов"
+
+
+def check_vba_forbidden_patterns(
+    report_path: str, module_name: str, patterns: list[str]
+) -> tuple[bool, str]:
+    """Проверяет, что в модуле НЕТ запрещённых паттернов (грязный код)."""
+    from agent.tools.vba import ReadVbaTool
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"файл не найден: {report_path}"
+    res = ReadVbaTool().run(path=str(p), module=module_name)
+    if not res.ok:
+        return False, f"read_vba: {res.error}"
+    found = [pat for pat in patterns if pat in res.content]
+    if found:
+        return False, f"остались запрещённые: {found}"
+    return True, f"запрещённых нет (проверено {len(patterns)})"
+
+
+def check_vba_required_patterns(
+    report_path: str, module_name: str, patterns: list[str]
+) -> tuple[bool, str]:
+    """Проверяет, что в модуле ЕСТЬ все требуемые паттерны (правильный код)."""
+    from agent.tools.vba import ReadVbaTool
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"файл не найден: {report_path}"
+    res = ReadVbaTool().run(path=str(p), module=module_name)
+    if not res.ok:
+        return False, f"read_vba: {res.error}"
+    missing = [pat for pat in patterns if pat not in res.content]
+    if missing:
+        return False, f"не хватает: {missing}"
+    return True, f"все требуемые есть (проверено {len(patterns)})"
+
+
 CHECKS = {
     "file_exists": lambda task: check_file_exists(task["expected"]["file_created"]),
     "total_sum_matches": lambda task: check_total_sum(
@@ -311,6 +357,20 @@ CHECKS = {
     ),
     "no_formula_errors": lambda task: check_no_formula_errors(
         task["expected"]["file_created"]
+    ),
+    "vba_module_present": lambda task: check_vba_module_present(
+        task["expected"]["file_created"],
+        task["expected"]["module_name"],
+    ),
+    "vba_forbidden_patterns": lambda task: check_vba_forbidden_patterns(
+        task["expected"]["file_created"],
+        task["expected"]["module_name"],
+        task["expected"].get("forbidden_patterns", []),
+    ),
+    "vba_required_patterns": lambda task: check_vba_required_patterns(
+        task["expected"]["file_created"],
+        task["expected"]["module_name"],
+        task["expected"].get("required_patterns", []),
     ),
 }
 
