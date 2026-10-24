@@ -11,10 +11,20 @@
 
 При регрессе — откат на одну из этих точек (`git reset --hard <sha>` или `git revert`), не «чинить вслепую».
 
+| Правило 22 уточнено: Data-лист 100+ строк — через `run_python`, не `write_excel` | (коммит) | Ultra 5/5, 17→10 шагов, −65% токенов |
+
 - `24965ca` — сессия 2026-10-23: правило 25 (SUMIFS-ссылки), валидация `write_excel`, TEMP skill off, `bizpack` в requirements, shim `sheet_name=None`.
 - `1604e58` — P2.5: WriteExcelTool multi-sheet + формулы, `excel_report_formulas_real` 5/5 (Super).
 - `e6f8f82` — `bizpack` встроен: Ultra + bizpack 5/5, 10 шагов, 120s, 82k↑.
 
+## 🆕 Сессия 2026-10-24 (HEAD после правила 22)
+
+**Сделано:**
+- **Правило 22 уточнено** в `REACT_SYSTEM_PROMPT`: Data-лист отчёта (100+ строк) — через `run_python` + `pandas.to_excel`/`openpyxl`, не через `write_excel` (там — только агрегаты 5–20 строк и Pivot с формулами). Причина: Ultra обходила `write_excel` через openpyxl — 17 шагов, 225k↑.
+- **Эффект:** Ultra 5/5, **10 шагов** (было 17), **154s** (было 267s), **78k↑** (было 225k↑). `Pivot!F6 = 3 905 785` (эталон ±2%).
+- **Сжатие skill — не приоритет:** `excel_processing.md` имеет `triggers: []` (отключён), `active: []`, `extra_context: 0` — в прогоне не участвует. Раздутие было не от skill, а от правила 22.
+
+**Открыто:** #9 (`empty_reason`), баг Ultra (нестабильная потеря строк), #7/#20-24 (отложено).
 ---
 
 ## 🎯 Цель проекта
@@ -228,7 +238,6 @@ D:\Агент
 ### 🔴 Активное (продолжить)
 1. **#9** — `empty_reason` в `ReActLoop`: различать `broken` / `reasoning_exhausted` / `content_filter`. Сейчас все три идут в счётчик «3 пустых → model_broken/fallback»; `reasoning_exhausted` и `content_filter` — не повод для fallback (модель не сломана), а повод завершить с осмысленным сообщением.
 2. **Баг Ultra** — нестабильно теряет строки при очистке (~50% прогонов: 1.57M / 2.49M / 1.61M / 3.96M). Известен, не связан с A/B. Решение: валидация `len(df)` до/после очистки в `normalize_df` (по образцу `attrs['dropped_empty']`), либо правило в skill.
-3. **Сжатие skill** `excel_processing.md` — с `bizpack` блоки «Обязательная очистка»/«Похожие фамилии» дублируют код. Факт: Ultra + bizpack + skill = 14 шагов, 717s, 172k↑ (1.9× по токенам к skill off).
 
 ### 🟡 Отложено (по решению)
 - **#7** — `reasoning_effort` временно отключён (не «мёртвый»): `low` режет токены в 4×, но ломает качество (0/5). Проброс в `loop.py` — отдельная задача.
