@@ -1,0 +1,40 @@
+{
+  "id": "cafe_report_with_macro",
+  "description": "Очистка 10k строк .xlsm + отчёт с формулами + макрос RefreshPivot",
+  "prompt": "Вход: tests/evals/fixtures/kaggle_cafe_dirty.xlsm, лист Data — продажи кафе за 2023 год, данные грязные. Очисти данные и построй отчёт: лист Data — очищенные строки, лист Pivot — свод по товарам и местам продажи с формулами Excel (SUMIFS) с ссылками на ячейки, не литералами. В очищенном листе Data не должно остаться ERROR, UNKNOWN или пустых значений в ключевых полях (Item, Total Spent). Дополнительно: добавь в файл VBA-макрос RefreshPivot, который пересчитывает свод (Application.Calculate + MsgBox). Сохрани в output/cafe_with_macro_out.xlsm (формат .xlsm, не .xlsx), формулы оставь живыми (formulas_mode='keep'). Макрос добавь в ТОТ ЖЕ файл output/cafe_with_macro_out.xlsm (не в исходник tests/evals/fixtures/...).",
+  "input_files": [
+    "tests/evals/fixtures/kaggle_cafe_dirty.xlsm"
+  ],
+  "expected": {
+    "file_created": "output/cafe_with_macro_out.xlsm",
+    "total_sum": 72882,
+    "total_sum_tolerance": 0.1,
+    "sheets_any_of": [
+      "Data",
+      "Pivot"
+    ],
+    "no_error_sheet": "Data",
+    "no_error_columns": [
+      "Item",
+      "Total Spent"
+    ],
+    "module_name": "Module1",
+    "required_patterns": [
+      "RefreshPivot",
+      "Calculate"
+    ],
+    "forbidden_patterns": [
+      "On Error Resume Next"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "has_sheets",
+    "formulas_present",
+    "no_formula_errors",
+    "no_error_values",
+    "vba_module_present",
+    "vba_required_patterns",
+    "vba_forbidden_patterns"
+  ]
+}

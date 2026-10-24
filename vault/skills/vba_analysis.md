@@ -38,7 +38,9 @@ triggers: [vba, макрос, macro, sub, dim, workbook, worksheet, .bas]
   - `read_vba(path)` — список модулей + превью.
   - `read_vba(path, module="Module1")` — полный исходник модуля.
   - `write_vba(path, module="Module1", code="...")` — запись в `output/<имя>_out.xlsm`, исходник не трогается.
-- **`write_vba`** — только редактирование **существующих** модулей (`set_module`). Новый модуль не создать. Для добавления модуля — отдельная задача.
+  - `write_vba(..., create_if_missing=True)` — создать модуль, если его нет.
+  - `write_vba(..., create_new=True)` — создать новый `.xlsm` с нуля (`path` = имя в `output/`).
+- **openpyxl НЕ создаёт и НЕ редактирует VBA.** `openpyxl.vba` / `openpyxl.workbook.vba` не существует. openpyxl умеет только сохранять уже существующий `vbaProject.bin` (`keep_vba=True`). Для любого VBA — только `write_vba` (pyOpenVBA).
 
 ## Формат ответа
 

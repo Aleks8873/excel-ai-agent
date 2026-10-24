@@ -90,10 +90,15 @@ class WriteVbaTool(BaseTool):
     name = "write_vba"
     description = (
         "Записать VBA-модуль в Excel-файл. Аргументы: "
-        "path (исходный .xlsm/.xlsb/.xlam), module (имя модуля), code (код VBA), "
+        "path (ЦЕЛЕВОЙ .xlsm/.xlsb/.xlam — файл, в который пишется макрос; "
+        "не исходник! Если данные уже очищены в output/report.xlsm — path=output/report.xlsm), "
+        "module (имя модуля), code (код VBA), "
         "output_path (опционально, имя в output/, по умолчанию — имя исходника с _out), "
         "create_if_missing (True — создать модуль, если его нет; по умолчанию False), "
         "create_new (True — создать новый .xlsm с нуля; path = имя файла в output/). "
+        "ВАЖНО: openpyxl НЕ умеет создавать/редактировать VBA (openpyxl.vba не существует). "
+        "Для любого VBA — этот инструмент, не openpyxl. "
+        "Данные (Data/Pivot) должны быть уже в path — write_vba их не создаёт, только макрос. "
         "Исходный файл не перезаписывается."
     )
 
@@ -190,7 +195,13 @@ class WriteVbaTool(BaseTool):
         if output_path:
             out_name = output_path
         else:
-            out_name = f"{p.stem}_out{p.suffix}"
+            # In-place, если path уже внутри output/ (модель ожидает "перезапиши этот файл").
+            # Вне output/ (например, tests/evals/fixtures/) — не трогаем исходник, пишем _out.
+            try:
+                p.resolve().relative_to(self.safe_dir)
+                out_name = p.name  # in-place
+            except ValueError:
+                out_name = f"{p.stem}_out{p.suffix}"
 
         low = out_name.lower()
         if low.startswith("output/") or low.startswith("output\\"):
