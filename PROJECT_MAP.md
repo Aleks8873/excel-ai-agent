@@ -2,7 +2,7 @@
 
 **Обновлено:** 2026-10-23
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
-**Git:** HEAD = `95fe9d6` (эталон для отката: `24965ca`)
+**Git:** HEAD = `b339943` (эталон для отката: `24965ca`)
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -13,6 +13,9 @@
 
 | Правило 22 уточнено: Data-лист 100+ строк — через `run_python`, не `write_excel` | (коммит) | Ultra 5/5, 17→10 шагов, −65% токенов |
 
+- `b339943` — сессия 2026-10-24 (Kaggle): eval `cafe_report` (10k грязных строк, `.xlsm` из CSV), `no_error_values` в `run_evals.py`. Ultra 5/5 и 4/5 (нестабильность free-пула).
+- `361ba23` — сессия 2026-10-24 (VBA): `write_vba(create_new=True)` + eval `vba_create_macro` (Ultra 4/4, 3 шага, 55s).
+- `0bc5af9` — сессия 2026-10-24 (VBA): E1 в `write_excel` (append видит листы файла) + eval `vba_report_clean` (Ultra 6/6, 7 шагов, 96s).
 - `95fe9d6` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` + eval `vba_refactor` (Ultra 4/4, 3 шага, 41s).
 - `7cc4c66` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` через pyOpenVBA 6.5.0, round-trip 8/8 (без eval).
 - `24965ca` — сессия 2026-10-23: правило 25 (SUMIFS-ссылки), валидация `write_excel`, TEMP skill off, `bizpack` в requirements, shim `sheet_name=None`.
@@ -58,6 +61,24 @@
 - `.gitattributes`: `requirements.txt` — `eol=lf` (warning `LF will be replaced by CRLF`).
 - **Боевой `.xlsm`** — приоритет: прогнать `read_vba` / `write_vba` на реальном файле с макросами, открыть в Excel, проверить отсутствие repair prompt (тест только на `create_new`).
 - Прогнать `vba_refactor` на **Super** для сравнения с Ultra (эталон качества vs скорости).
+---
+
+## 🆕 Сессия 2026-10-24 (Kaggle + VBA create) — HEAD `b339943`
+
+**Сделано:**
+- **Eval `vba_create_macro`** (`361ba23`): агент создаёт `.xlsm` с макросом с нуля через `write_vba(create_new=True)`. Ultra **4/4**, 3 шага, 55s. `create_new` = `ExcelFile.create_new` → `set_module` (Module1 в шаблоне) / `add_module` (новое имя) → `save`.
+- **E1 в `write_excel`** (`0bc5af9`): `append=True` + файл существует → валидатор формул видит листы файла, не только `data`. Снимает конфликт правила 22 (Data через `run_python`) и валидации `write_excel`. Eval `vba_report_clean` — Ultra **6/6**, 7 шагов, 96s (было 5/6, 15 шагов, 209s).
+- **Eval `cafe_report`** (`b339943`): 10k грязных строк Kaggle (`dirty_cafe_sales.csv` → `.xlsm` через `pyOpenVBA` + `openpyxl(keep_vba)`). Промпт **без подсказок**. Ultra **5/5** (14:57) и **4/5** (16:37, `Item: 293` грязных, `max_steps`) — нестабильность free-пула, не задачи. 10k строк — **~800k токенов** в первом прогоне (все строки в Observation), **~170k** во втором (модель не дочитала).
+- **`no_error_values`** в `run_evals.py`: проверяет `ERROR`/`UNKNOWN`/пустые в указанных колонках. `cafe_report` — 5/5 (Item чист), 4/5 (Item 293 грязных).
+
+**Факт:** Ultra на 10k **нестабильна** (5/5 → 4/5 на одном промпте). Free-пул. Не блокер: проверка ловит регресс.
+
+**Хвосты:**
+- **10k+ строк:** не печатать все строки в Observation, только агрегаты (`df.shape`, `df.columns`, `df.head(2)`, `df.describe()`). Иначе 800k+ токенов.
+- **`no_error_values`** — `Item: 293` во втором прогоне: модель не дочистила `Item` (`max_steps`). Уточнить промпт: «удали строки с ERROR/UNKNOWN в ключевых полях» (не подсказка структуры, а требование «очисти»).
+- **Power Query** — не сделано.
+- **Super vs Ultra** на `cafe_report` — Super сломан (404).
+
 ---
 
 ## 🎯 Цель проекта
