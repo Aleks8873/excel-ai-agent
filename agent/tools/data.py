@@ -252,29 +252,6 @@ class WriteExcelTool(BaseTool):
                             ),
                         )
 
-        # Проверка: формулы ссылаются только на существующие листы data.
-        # Иначе formulas вернёт "Worksheet DATA does not exist" и #REF!/0 вместо суммы.
-        if formulas:
-            ref_sheets: set[str] = set()
-            for fdict in (
-                formulas.values()
-                if any(isinstance(v, dict) for v in formulas.values())
-                else [formulas]
-            ):
-                for f in fdict.values():
-                    ref_sheets |= _referenced_sheets(f)
-            existing = {sh.lower() for sh in data_by_sheet}
-            missing = sorted(ref_sheets - existing)
-            if missing:
-                return ToolResult(
-                    ok=False, content="",
-                    error=(
-                        f"формулы ссылаются на лист(ы) {missing}, которых нет в data "
-                        f"(есть: {sorted(data_by_sheet)}). "
-                        f"Добавь эти листы в data перед записью формул."
-                    ),
-                )
-
         # Запрет .xlsm — openpyxl не сохраняет VBA
         if path.lower().endswith(".xlsm"):
             return ToolResult(
@@ -297,6 +274,51 @@ class WriteExcelTool(BaseTool):
             return ToolResult(
                 ok=False, content="", error=f"Запись разрешена только внутри {self.safe_dir}"
             )
+
+        # Проверка: формулы ссылаются только на существующие листы data.
+        # Иначе formulas вернёт "Worksheet DATA does not exist" и #REF!/0 вместо суммы.
+        if formulas:
+            ref_sheets: set[str] = set()
+            for fdict in (
+                formulas.values()
+                if any(isinstance(v, dict) for v in formulas.values())
+                else [formulas]
+            ):
+                for f in fdict.values():
+                    ref_sheets |= _referenced_sheets(f)
+            existing = {sh.lower() for sh in data_by_sheet}
+            # При append листы уже могут быть в файле (напр. Data записан
+            # через run_python по правилу 22, Pivot — через write_excel).
+            # Валидатор должен их видеть, иначе модель застрянет между
+            # правилом 22 и требованием data.
+            if append and target.exists():
+                try:
+                    import openpyxl as _opx
+                    _wb = _opx.load_workbook(target, read_only=True)
+                    existing |= {s.lower() for s in _wb.sheetnames}
+                    _wb.close()
+                except Exception:
+                    pass
+            missing = sorted(ref_sheets - existing)
+            if missing:
+                have_file = ""
+                if append and target.exists():
+                    try:
+                        import openpyxl as _opx2
+                        _wb2 = _opx2.load_workbook(target, read_only=True)
+                        have_file = f", в файле: {sorted(_wb2.sheetnames)}"
+                        _wb2.close()
+                    except Exception:
+                        pass
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        f"формулы ссылаются на лист(ы) {missing}, которых нет ни в data "
+                        f"({sorted(data_by_sheet)}), ни в существующем файле{have_file}. "
+                        f"Либо добавь эти листы в data, либо запиши их в файл заранее "
+                        f"(run_python по правилу 22) и вызови write_excel с append=True."
+                    ),
+                )
 
         try:
             import openpyxl

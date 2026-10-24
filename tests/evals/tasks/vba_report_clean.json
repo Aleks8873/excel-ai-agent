@@ -1,0 +1,27 @@
+{
+  "id": "vba_report_clean",
+  "description": "Очистка грязных данных из .xlsm + отчёт с формулами в .xlsx",
+  "prompt": "Вход: tests/evals/fixtures/vba_report_dirty.xlsm, лист Data — грязные продажи (пропуски, дубли, числа строками, разные форматы дат, лишние пробелы, разный регистр). ВАЖНО: это .xlsm с VBA, но макросы НЕ запускаются и НЕ нужны — читай данные через run_python + pd.read_excel (bizpack чистит автоматически). Очисти данные и построй отчёт: лист Data — очищенные строки, лист Pivot — свод по менеджерам × категориям ФОРМУЛАМИ SUMIFS(Data!...), критерии — ссылки на ячейки (A2, B$1), НЕ литералы. A1='Менеджер', B1:E1 — категории, F1='Total'; A2:A5 — фамилии (НЕ объединяй похожие!), A6='Total', F6='=SUM(F2:F5)'. Сохрани в output/vba_report_clean_out.xlsx через write_excel, formulas_mode='keep'. Data-лист (100+ строк) — через run_python, не write_excel.",
+  "input_files": [
+    "tests/evals/fixtures/vba_report_dirty.xlsm"
+  ],
+  "expected": {
+    "file_created": "output/vba_report_clean_out.xlsx",
+    "total_sum": 4398494,
+    "total_sum_tolerance": 0.02,
+    "total_cell": "Pivot!F6",
+    "min_formulas": 9,
+    "sheets_any_of": [
+      "Data",
+      "Pivot"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "has_sheets",
+    "formulas_present",
+    "formulas_resolved",
+    "no_formula_errors",
+    "no_duplicate_managers"
+  ]
+}
