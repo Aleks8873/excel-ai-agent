@@ -176,6 +176,12 @@ class ReActLoop:
                 path.write_text(f"# Расходы за {today}\n\n", encoding="utf-8")
             with path.open("a", encoding="utf-8") as f:
                 f.write(line)
+            self._emit("expense", {
+                "model": model,
+                "prompt_tokens": result.total_prompt_tokens,
+                "completion_tokens": result.total_completion_tokens,
+                "cost_usd": result.total_cost_usd,
+            })
         except Exception as e:
             if self.verbose:
                 print(f"[expense] ошибка записи: {type(e).__name__}: {e}")
@@ -224,6 +230,19 @@ class ReActLoop:
     def _log(self, *args):
         if self.verbose:
             print(*args)
+    def _run_end_data(self, result: ReActResult) -> dict:
+        return {
+            "stopped_reason": result.stopped_reason,
+            "iterations": result.iterations,
+            "prompt_tokens": result.total_prompt_tokens,
+            "completion_tokens": result.total_completion_tokens,
+            "cost_usd": result.total_cost_usd,
+            "elapsed_total": result.elapsed_total,
+            "provider": result.provider,
+            "model": result.model,
+            "final_answer": result.final_answer,
+        }
+
     def _emit(self, event_type: str, data: dict):
         """Уведомляет колбэк о событии (для SSE/WebSocket)."""
         if self.on_step is not None:
@@ -338,6 +357,13 @@ class ReActLoop:
         t_start = time.time()
 
         result = ReActResult()
+
+        self._emit("run_start", {
+            "task": task,
+            "model": getattr(self.provider, "model", ""),
+            "provider": getattr(self.provider, "name", ""),
+            "max_steps": self.max_steps,
+        })
         messages: list[Message] = [
             Message(role="system", content=self._build_system_prompt()),
             Message(role="user", content=task),
@@ -370,6 +396,9 @@ class ReActLoop:
                 result.elapsed_total = time.time() - t_start
                 self._log_expense(result)
                 self._save_session(result, task, messages)
+                self._emit("error", {"message": result.final_answer})
+                self._emit("final", {"answer": result.final_answer})
+                self._emit("run_end", self._run_end_data(result))
                 return result
 
             result.total_prompt_tokens += response.input_tokens
@@ -426,6 +455,7 @@ class ReActLoop:
                     result.elapsed_total = time.time() - t_start
                     self._log_expense(result)
                     self._save_session(result, task, messages)
+                    self._emit("run_end", self._run_end_data(result))
                     return result
 
                 messages.append(Message(role="assistant", content=raw or "(пусто)"))
@@ -486,6 +516,7 @@ class ReActLoop:
                 result.elapsed_total = time.time() - t_start
                 self._log_expense(result)
                 self._save_session(result, task, messages)
+                self._emit("run_end", self._run_end_data(result))
                 return result
             if step.is_action:
                 # Дополнительная защита: если write_file 3 раза подряд — стоп
@@ -501,6 +532,7 @@ class ReActLoop:
                         result.elapsed_total = time.time() - t_start
                         self._log_expense(result)
                         self._save_session(result, task, messages)
+                        self._emit("run_end", self._run_end_data(result))
                         return result
             if step.is_action:
                 # Защита от зацикливания: одинаковый action + input → стоп
@@ -518,6 +550,7 @@ class ReActLoop:
                     result.elapsed_total = time.time() - t_start
                     self._log_expense(result)
                     self._save_session(result, task, messages)
+                    self._emit("run_end", self._run_end_data(result))
                     return result
                 last_actions.append(action_key)
 
@@ -558,4 +591,6 @@ class ReActLoop:
         result.elapsed_total = time.time() - t_start
         self._log_expense(result)
         self._save_session(result, task, messages)
+        self._emit("final", {"answer": result.final_answer})
+        self._emit("run_end", self._run_end_data(result))
         return result
