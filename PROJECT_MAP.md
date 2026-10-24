@@ -2,7 +2,7 @@
 
 **Обновлено:** 2026-10-23
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
-**Git:** HEAD = `7cc4c66` (эталон для отката: `24965ca`)
+**Git:** HEAD = `95fe9d6` (эталон для отката: `24965ca`)
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -13,7 +13,8 @@
 
 | Правило 22 уточнено: Data-лист 100+ строк — через `run_python`, не `write_excel` | (коммит) | Ultra 5/5, 17→10 шагов, −65% токенов |
 
-- `7cc4c66` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` через pyOpenVBA 6.5.0, round-trip 8/8.
+- `95fe9d6` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` + eval `vba_refactor` (Ultra 4/4, 3 шага, 41s).
+- `7cc4c66` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` через pyOpenVBA 6.5.0, round-trip 8/8 (без eval).
 - `24965ca` — сессия 2026-10-23: правило 25 (SUMIFS-ссылки), валидация `write_excel`, TEMP skill off, `bizpack` в requirements, shim `sheet_name=None`.
 - `1604e58` — P2.5: WriteExcelTool multi-sheet + формулы, `excel_report_formulas_real` 5/5 (Super).
 - `e6f8f82` — `bizpack` встроен: Ultra + bizpack 5/5, 10 шагов, 120s, 82k↑.
@@ -38,6 +39,8 @@
 - **`__init__.py`**: `read_vba` в базовом списке, `write_vba` при `allow_write=True`.
 - **`vba_analysis.md`**: блок «Инструменты» — `.xlsm`/`.xlsb` читать только через `read_vba`, `read_file` вернёт бинарный мусор; `.bas` — через `read_file`.
 - **Тест round-trip (8 проверок, `ALL OK`)**: `create_new` → `set_module` (`Module1`, `ThisWorkbook`) → `read_vba` (список, модуль) → `write_vba create_if_missing=True` (`Module2`, нет в шаблоне) → `read_vba` обратно (правки на месте) → `set_module` на существующем (`Module1`, `Total`→`Sum`) → `ThisWorkbook` не тронут → исходник не тронут.
+- **Eval `vba_refactor`** (коммит `95fe9d6`): `tests/evals/fixtures/vba_dirty.xlsm` (грязный макрос: `On Error Resume Next`, `Integer`, `Single`, `Cells()` в цикле) + `tests/evals/tasks/vba_refactor.json` + 3 новые проверки в `run_evals.py` (`vba_module_present`, `vba_forbidden_patterns`, `vba_required_patterns`).
+  - **Ultra 4/4**, 3 шага, **41s**, 13.7k↑ 1.9k↓. Путь: `read_vba` → `write_vba` → `final_answer`. Все правки на месте (`On Error GoTo`, `As Long`, `As Double`, `ScreenUpdating`), грязный код убран.
 
 **Факт API pyOpenVBA 6.5.0:**
 - `ExcelFile.create_new()` создаёт шаблон с `ThisWorkbook`, `Sheet1`, `Module1` (пустой).
@@ -53,7 +56,8 @@
 - Тест `write_vba` на **боевом** `.xlsm` с макросами: открыть в Excel, проверить отсутствие repair prompt (сейчас тест только на `create_new`-файле).
 - `remove_module` (удаление модуля) — если нужно для рефакторинга.
 - `.gitattributes`: `requirements.txt` — `eol=lf` (warning `LF will be replaced by CRLF`).
-- `read_vba` в eval/скилл-сценарии: модель должна читать `.xlsm` через `read_vba`, не `read_file`.
+- **Боевой `.xlsm`** — приоритет: прогнать `read_vba` / `write_vba` на реальном файле с макросами, открыть в Excel, проверить отсутствие repair prompt (тест только на `create_new`).
+- Прогнать `vba_refactor` на **Super** для сравнения с Ultra (эталон качества vs скорости).
 ---
 
 ## 🎯 Цель проекта
