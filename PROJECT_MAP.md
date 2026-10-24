@@ -2,7 +2,7 @@
 
 **Обновлено:** 2026-10-23
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
-**Git:** HEAD = `b339943` (эталон для отката: `24965ca`)
+**Git:** HEAD = `3542744` (эталон для отката: `24965ca`)
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -13,6 +13,8 @@
 
 | Правило 22 уточнено: Data-лист 100+ строк — через `run_python`, не `write_excel` | (коммит) | Ultra 5/5, 17→10 шагов, −65% токенов |
 
+- `3542744` — сессия 2026-10-24 (боевой VBA): `cafe_report_with_macro` — Ultra **8/8**, 20 шагов, 278s. `write_vba` in-place + description «целевой файл, openpyxl не VBA».
+- `f130c9e` — сессия 2026-10-24 (Kaggle fix): `cafe_report` — путь в fixtures + требование A (ERROR/UNKNOWN). Ultra 5/5, 16 шагов, 295s (ноут).
 - `b339943` — сессия 2026-10-24 (Kaggle): eval `cafe_report` (10k грязных строк, `.xlsm` из CSV), `no_error_values` в `run_evals.py`. Ultra 5/5 и 4/5 (нестабильность free-пула).
 - `361ba23` — сессия 2026-10-24 (VBA): `write_vba(create_new=True)` + eval `vba_create_macro` (Ultra 4/4, 3 шага, 55s).
 - `0bc5af9` — сессия 2026-10-24 (VBA): E1 в `write_excel` (append видит листы файла) + eval `vba_report_clean` (Ultra 6/6, 7 шагов, 96s).
@@ -63,7 +65,7 @@
 - Прогнать `vba_refactor` на **Super** для сравнения с Ultra (эталон качества vs скорости).
 ---
 
-## 🆕 Сессия 2026-10-24 (Kaggle + VBA create) — HEAD `b339943`
+## 🆕 Сессия 2026-10-24 (Kaggle + VBA create) — HEAD `b339943` / `3542744`
 
 **Сделано:**
 - **Eval `vba_create_macro`** (`361ba23`): агент создаёт `.xlsm` с макросом с нуля через `write_vba(create_new=True)`. Ultra **4/4**, 3 шага, 55s. `create_new` = `ExcelFile.create_new` → `set_module` (Module1 в шаблоне) / `add_module` (новое имя) → `save`.
@@ -73,9 +75,16 @@
 
 **Факт:** Ultra на 10k **нестабильна** (5/5 → 4/5 на одном промпте). Free-пул. Не блокер: проверка ловит регресс.
 
+**Боевой сценарий с макросом (`3542744`):**
+- `cafe_report_with_macro` — `.xlsm` (10k) → очистка → `Pivot` 36 формул → **макрос `RefreshPivot`** (`Calculate`, `MsgBox`) → `output/cafe_with_macro_out.xlsm`. Ultra **8/8**, 20 шагов, 278s, 260k токенов. `Module1` = 908 символов.
+- `write_vba` **in-place**: `path` внутри `output/` → перезапись (модель ожидает «добавь макрос в этот файл», а не `_out_out`). Вне `output/` → `_out`.
+- `description` `write_vba`: «`path` — **целевой** файл (не исходник); `openpyxl` **не** VBA (его нет), только `write_vba`». `vba_analysis.md` — то же.
+- Промпт `cafe_report_with_macro`: «макрос в **тот же** `output/cafe_with_macro_out.xlsm` (не исходник)».
+
 **Хвосты:**
-- **10k+ строк:** не печатать все строки в Observation, только агрегаты (`df.shape`, `df.columns`, `df.head(2)`, `df.describe()`). Иначе 800k+ токенов.
-- **`no_error_values`** — `Item: 293` во втором прогоне: модель не дочистила `Item` (`max_steps`). Уточнить промпт: «удали строки с ERROR/UNKNOWN в ключевых полях» (не подсказка структуры, а требование «очисти»).
+- **`max_steps`** — в `cafe_report_with_macro` (8/8) модель **не пишет `final_answer`** (20 шагов, файл готов). Увеличить `max_steps` или ранний выход по созданию файла.
+- **10k+ строк:** не печатать все строки в Observation, только агрегаты (`df.shape`, `df.columns`, `df.head(2)`, `df.describe()`). Иначе 260–650k токенов.
+- **`no_error_values`** — `Item: 293` в прогоне 16:37: модель не дочистила `Item` (`max_steps`). Требование A (ERROR/UNKNOWN/пустые) — лечит (5/5 на ноуте).
 - **Power Query** — не сделано.
 - **Super vs Ultra** на `cafe_report` — Super сломан (404).
 
