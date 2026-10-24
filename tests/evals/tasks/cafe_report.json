@@ -1,9 +1,9 @@
 {
   "id": "cafe_report",
   "description": "Очистка грязных данных кафе из .xlsm + отчёт со сводом и формулами",
-  "prompt": "Вход: output/kaggle_cafe_dirty.xlsm, лист Data — продажи кафе за 2023 год, данные грязные. Очисти данные и построй отчёт: лист Data — очищенные строки, лист Pivot — свод по товарам и местам продажи с итогами, формулы Excel (SUMIFS) с ссылками на ячейки, не литералами. Сохрани в output/cafe_report_out.xlsx, формулы оставь живыми (formulas_mode='keep').",
+  "prompt": "Вход: tests/evals/fixtures/kaggle_cafe_dirty.xlsm, лист Data — продажи кафе за 2023 год, данные грязные. Очисти данные и построй отчёт: лист Data — очищенные строки, лист Pivot — свод по товарам и местам продажи с итогами, формулы Excel (SUMIFS) с ссылками на ячейки, не литералами. Сохрани в output/cafe_report_out.xlsx, формулы оставь живыми (formulas_mode='keep'). В очищенном листе Data не должно остаться ERROR, UNKNOWN или пустых значений в ключевых полях (Item, Total Spent).",
   "input_files": [
-    "output/kaggle_cafe_dirty.xlsm"
+    "tests/evals/fixtures/kaggle_cafe_dirty.xlsm"
   ],
   "expected": {
     "file_created": "output/cafe_report_out.xlsx",
