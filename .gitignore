@@ -70,3 +70,5 @@ PROJECT_MAP_OLD.md
 
 # Результаты eval (артефакты прогонов)
 tests/evals/results/
+
+dirty_cafe_sales.csv

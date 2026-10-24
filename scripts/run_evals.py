@@ -331,6 +331,39 @@ def check_vba_required_patterns(
     return True, f"все требуемые есть (проверено {len(patterns)})"
 
 
+def check_no_error_values(
+    report_path: str, sheet_name: str, columns: list[str]
+) -> tuple[bool, str]:
+    """Проверяет, что в указанном листе нет ERROR/UNKNOWN/пустых в columns."""
+    import openpyxl
+    p = ROOT / report_path
+    if not p.exists():
+        return False, f"файл не найден: {report_path}"
+    wb = openpyxl.load_workbook(p, read_only=True, data_only=True)
+    if sheet_name not in wb.sheetnames:
+        wb.close()
+        return False, f"лист {sheet_name!r} не найден (есть: {wb.sheetnames})"
+    ws = wb[sheet_name]
+    header = [c.value for c in next(ws.iter_rows(min_row=1, max_row=1))]
+    bad = []
+    for col_name in columns:
+        if col_name not in header:
+            wb.close()
+            return False, f"колонка {col_name!r} не найдена (есть: {header})"
+    idx = {name: header.index(name) for name in columns}
+    count = {name: 0 for name in columns}
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        for name in columns:
+            v = row[idx[name]] if idx[name] < len(row) else None
+            if v is None or (isinstance(v, str) and v.strip().upper() in ("ERROR", "UNKNOWN", "")):
+                count[name] += 1
+    wb.close()
+    bad = {k: v for k, v in count.items() if v > 0}
+    if bad:
+        return False, f"грязные значения: {bad}"
+    return True, f"чисто в {columns} (лист {sheet_name})"
+
+
 CHECKS = {
     "file_exists": lambda task: check_file_exists(task["expected"]["file_created"]),
     "total_sum_matches": lambda task: check_total_sum(
@@ -371,6 +404,11 @@ CHECKS = {
         task["expected"]["file_created"],
         task["expected"]["module_name"],
         task["expected"].get("required_patterns", []),
+    ),
+    "no_error_values": lambda task: check_no_error_values(
+        task["expected"]["file_created"],
+        task["expected"].get("no_error_sheet", "Data"),
+        task["expected"].get("no_error_columns", ["Item", "Total Spent"]),
     ),
 }
 
