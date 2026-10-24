@@ -2,7 +2,7 @@
 
 **Обновлено:** 2026-10-23
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
-**Git:** HEAD = `d1c3294` (эталон для отката: `24965ca`)
+**Git:** HEAD = `7cc4c66` (эталон для отката: `24965ca`)
 **Remote:** не настроен (перенос через git bundle)
 **Состояние:** рабочий инструмент, можно брать заказы
 
@@ -13,6 +13,7 @@
 
 | Правило 22 уточнено: Data-лист 100+ строк — через `run_python`, не `write_excel` | (коммит) | Ultra 5/5, 17→10 шагов, −65% токенов |
 
+- `7cc4c66` — сессия 2026-10-24 (VBA): `read_vba` / `write_vba` через pyOpenVBA 6.5.0, round-trip 8/8.
 - `24965ca` — сессия 2026-10-23: правило 25 (SUMIFS-ссылки), валидация `write_excel`, TEMP skill off, `bizpack` в requirements, shim `sheet_name=None`.
 - `1604e58` — P2.5: WriteExcelTool multi-sheet + формулы, `excel_report_formulas_real` 5/5 (Super).
 - `e6f8f82` — `bizpack` встроен: Ultra + bizpack 5/5, 10 шагов, 120s, 82k↑.
@@ -25,6 +26,34 @@
 - **Сжатие skill — не приоритет:** `excel_processing.md` имеет `triggers: []` (отключён), `active: []`, `extra_context: 0` — в прогоне не участвует. Раздутие было не от skill, а от правила 22.
 
 **Открыто:** #9 (`empty_reason`), баг Ultra (нестабильная потеря строк), #7/#20-24 (отложено).
+---
+
+## 🆕 Сессия 2026-10-24 (VBA) — HEAD `7cc4c66`
+
+**Сделано:**
+- **pyOpenVBA 6.5.0** установлен (`requirements.txt`, фикс версии). Python 3.12.10, чистый Python, без зависимостей, без Excel/COM.
+- **`agent/tools/vba.py`** — новый файл:
+  - `ReadVbaTool` (`read_vba`): список модулей + превью, или полный исходник по `module`. Файлы `.xlsm`/`.xlsb`/`.xlam`.
+  - `WriteVbaTool` (`write_vba`): `set_module` для существующих, `create_if_missing=True` → `add_module` для новых. Всегда пишет в `output/`, исходник не тронут. Параметр `output_path` — перезапись файла в `output/` (не исходника).
+- **`__init__.py`**: `read_vba` в базовом списке, `write_vba` при `allow_write=True`.
+- **`vba_analysis.md`**: блок «Инструменты» — `.xlsm`/`.xlsb` читать только через `read_vba`, `read_file` вернёт бинарный мусор; `.bas` — через `read_file`.
+- **Тест round-trip (8 проверок, `ALL OK`)**: `create_new` → `set_module` (`Module1`, `ThisWorkbook`) → `read_vba` (список, модуль) → `write_vba create_if_missing=True` (`Module2`, нет в шаблоне) → `read_vba` обратно (правки на месте) → `set_module` на существующем (`Module1`, `Total`→`Sum`) → `ThisWorkbook` не тронут → исходник не тронут.
+
+**Факт API pyOpenVBA 6.5.0:**
+- `ExcelFile.create_new()` создаёт шаблон с `ThisWorkbook`, `Sheet1`, `Module1` (пустой).
+- `set_module` — **только** замена исходника существующего модуля. На несуществующем → `KeyError: Module not found`.
+- `add_module(name, source, kind=VBAModuleKind.standard)` — создание нового модуля (через `wb.vba_project().add_module`).
+- `save()` без аргумента перезаписывает исходник; `save(str(path))` — в новый файл. `WriteVbaTool` всегда передаёт путь в `output/`.
+- `module_names()`, `get_module(name)`, `has_vba_project()` — работают на `.xlsm`/`.xlsb`/`.xlam`.
+
+**Новое правило (в копилку):** в патч-скриптах **`ast.parse(src)` до `write_text`**, не после. Записал битый файл — `ast.parse` уже не спасёт, файл на диске битый. Порядок: `src.replace` → `ast.parse(src)` → `write_text`.
+
+**Хвосты / следующая сессия:**
+- Power Query (`read_powerquery` / `write_powerquery`) — **не сделано**. Сначала проверить, есть ли PQ в задачных `.xlsm`; если нет — отложить.
+- Тест `write_vba` на **боевом** `.xlsm` с макросами: открыть в Excel, проверить отсутствие repair prompt (сейчас тест только на `create_new`-файле).
+- `remove_module` (удаление модуля) — если нужно для рефакторинга.
+- `.gitattributes`: `requirements.txt` — `eol=lf` (warning `LF will be replaced by CRLF`).
+- `read_vba` в eval/скилл-сценарии: модель должна читать `.xlsm` через `read_vba`, не `read_file`.
 ---
 
 ## 🎯 Цель проекта
@@ -255,7 +284,7 @@ D:\Агент
 ### 🔵 Долгосрочно
 - TUI на Textual (`RunEvent`-контракт).
 - Обрезка истории ReAct, semantic search (Natasha/FAISS).
-- Мультиагентность, VBA + Power Query (`pyOpenVBA`, `.xlsm`-тесты).
+- Мультиагентность. VBA read/write — готово (`7cc4c66`); Power Query — нет.
 - Пуш на GitHub.
 ---
 
@@ -373,6 +402,7 @@ pip list | Select-String "dumont|openpyxl|pandas|matplotlib|xlsxwriter"
 НЕ гадать. Если что-то не работает — просить вывод.
 
 PowerShell 5.1 — команды копировать по одной. Не блоком.
+- **Патч-скрипты:** `ast.parse(src)` **до** `write_text`, не после. Записал битый файл — проверять поздно.
 - **Here-string `@'...'@` в патчах:** не писать `\n`, `{...}`, `"..."` внутри комментариев Python-патча — PowerShell+Set-Content может превратить `\n` в реальный перевод строки и порвать литерал. В комментариях использовать `...`, `<...>`, `(см. ниже)`.
 
 Файлы — UTF-8 без BOM. Notepad → BOM → используем Python.
