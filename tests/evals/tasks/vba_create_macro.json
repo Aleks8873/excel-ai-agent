@@ -1,0 +1,27 @@
+{
+  "id": "vba_create_macro",
+  "description": "Создание нового .xlsm с VBA-макросом через write_vba(create_new=True)",
+  "prompt": "Создай новый Excel-файл с макросом: output/new_macro.xlsm, модуль Module1. Макрос SumColumn должен: взять активный лист, найти последнюю строку по колонке B, прочитать B2:B<lastRow> в массив (не Cells() в цикле), просуммировать числа в Double, показать MsgBox с итогом в формате #,##0.00. Обязательно: Option Explicit, On Error GoTo Handler с проверкой Err.Number, Application.ScreenUpdating = False и восстановление в Cleanup/Handler. НЕ используй Integer для счётчиков (переполнение) и Single для денег (точность). Файл создаётся с нуля — используй write_vba с create_new=True, path='new_macro.xlsm'. В Final Answer приведи полный код макроса.",
+  "input_files": [],
+  "expected": {
+    "file_created": "output/new_macro.xlsm",
+    "module_name": "Module1",
+    "forbidden_patterns": [
+      "As Integer",
+      "As Single",
+      "On Error Resume Next"
+    ],
+    "required_patterns": [
+      "On Error GoTo",
+      "As Double",
+      "MsgBox",
+      "ScreenUpdating"
+    ]
+  },
+  "checks": [
+    "file_exists",
+    "vba_module_present",
+    "vba_forbidden_patterns",
+    "vba_required_patterns"
+  ]
+}

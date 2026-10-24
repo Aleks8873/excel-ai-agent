@@ -92,7 +92,8 @@ class WriteVbaTool(BaseTool):
         "Записать VBA-модуль в Excel-файл. Аргументы: "
         "path (исходный .xlsm/.xlsb/.xlam), module (имя модуля), code (код VBA), "
         "output_path (опционально, имя в output/, по умолчанию — имя исходника с _out), "
-        "create_if_missing (True — создать модуль, если его нет; по умолчанию False). "
+        "create_if_missing (True — создать модуль, если его нет; по умолчанию False), "
+        "create_new (True — создать новый .xlsm с нуля; path = имя файла в output/). "
         "Исходный файл не перезаписывается."
     )
 
@@ -107,6 +108,7 @@ class WriteVbaTool(BaseTool):
         code: str = "",
         output_path: str = "",
         create_if_missing: bool = False,
+        create_new: bool = False,
         **_,
     ) -> ToolResult:
         if not path:
@@ -115,6 +117,57 @@ class WriteVbaTool(BaseTool):
             return ToolResult(ok=False, content="", error="module не задан")
         if not code or not code.strip():
             return ToolResult(ok=False, content="", error="code пуст")
+
+        if create_new:
+            # Создать новый .xlsm с нуля в output/. path — имя файла, не путь к исходнику.
+            if not path.lower().endswith(".xlsm"):
+                return ToolResult(
+                    ok=False, content="",
+                    error=f"create_new поддерживает только .xlsm, получено: {path}",
+                )
+            new_name = path
+            low_new = new_name.lower()
+            if low_new.startswith("output/") or low_new.startswith("output\\"):
+                new_name = new_name[7:].lstrip("/\\")
+            new_target = (self.safe_dir / new_name).resolve()
+            try:
+                new_target.relative_to(self.safe_dir)
+            except ValueError:
+                return ToolResult(
+                    ok=False, content="",
+                    error=f"Запись разрешена только внутри {self.safe_dir}",
+                )
+            try:
+                from pyopenvba import ExcelFile, VBAModuleKind
+            except ImportError:
+                return ToolResult(
+                    ok=False, content="",
+                    error="pyOpenVBA не установлен (pip install pyOpenVBA)",
+                )
+            try:
+                with ExcelFile.create_new(str(new_target)) as wb:
+                    # Шаблон create_new уже содержит ThisWorkbook/Sheet1/Module1
+                    # (Module1 пустой). Для существующего — set_module, для
+                    # нового имени — add_module.
+                    if module in wb.module_names():
+                        wb.set_module(module, code)
+                    else:
+                        wb.vba_project().add_module(
+                            module, code, kind=VBAModuleKind.standard
+                        )
+                    wb.save()
+                return ToolResult(
+                    ok=True,
+                    content=(
+                        f"Создан: {new_target}\nМодуль: {module}\n"
+                        f"Размер кода: {len(code)} символов"
+                    ),
+                )
+            except Exception as e:
+                return ToolResult(
+                    ok=False, content="",
+                    error=f"Ошибка создания VBA-файла: {type(e).__name__}: {e}",
+                )
 
         p = Path(path)
         if not p.exists():
