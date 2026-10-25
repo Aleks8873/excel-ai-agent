@@ -82,7 +82,7 @@ def normalize_df(df, empty=False):
     orig_cols = list(df.columns)
     n_raw = len(df)
     clean = bp.clean(df.copy(), empty=empty)
-    if len(clean.columns) == len(orig_cols) and all(str(c).startswith("col_") for c in clean.columns):
+    if len(clean.columns) == len(orig_cols):
         clean.columns = orig_cols
     else:
         raise RuntimeError(
