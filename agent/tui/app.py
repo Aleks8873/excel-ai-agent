@@ -1,6 +1,7 @@
 """TUI-панель для ReAct-агента на Textual."""
 from __future__ import annotations
 
+import os
 import re
 import threading
 from functools import partial
@@ -9,13 +10,13 @@ from pathlib import Path
 from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Button, Footer, Header, Input, RichLog, Static
-from textual_filelink import FileLink
+from textual.widgets import Footer, Header, Input, ListItem, ListView, Static, TextArea
 
 from agent.react.loop import ReActLoop
 
 
 RE_OUTPUT = re.compile(r"output[\\/][\w\-.]+\.(?:xlsx|xlsm|csv|md|txt|png)", re.IGNORECASE)
+RE_MARKUP = re.compile(r"\[/?[^\]]+\]")
 
 
 class StatusBar(Static):
@@ -30,11 +31,13 @@ class AgentApp(App):
     CSS = """
     #status { dock: top; height: 1; background: $panel; color: $text; padding: 0 1; }
     #main { height: 1fr; }
-    #chat { width: 2fr; border: solid $primary; padding: 1 2; }
-    #log { width: 1fr; border: solid $secondary; padding: 1 2; }
+    #chat { width: 2fr; border: solid $primary; }
+    #log { width: 1fr; border: solid $secondary; }
+    #files-col { width: 1fr; border: solid $accent; padding: 1 1; }
+    #files { height: 1fr; }
     #input { dock: bottom; height: 3; }
     """
-    BINDINGS = [("ctrl+q", "quit", "Quit")]
+    BINDINGS = [("ctrl+q", "quit", "Quit"), ("ctrl+insert", "copy", "Copy")]
 
     def __init__(
         self,
@@ -54,26 +57,32 @@ class AgentApp(App):
         self._prompt_tokens = 0
         self._completion_tokens = 0
         self._thread_id = threading.get_ident()
-        self._last_output_path = None
+        self._output_paths: list[Path] = []
+        self._chat_lines: list[str] = []
+        self._log_lines: list[str] = []
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield StatusBar("готов", id="status")
         with Horizontal(id="main"):
             with Vertical(id="chat-col"):
-                yield RichLog(id="chat", markup=True, wrap=True)
-                yield Horizontal(id="actions")
-            yield RichLog(id="log", markup=True, wrap=True)
+                yield TextArea(id="chat", read_only=True)
+            with Vertical(id="log-col"):
+                yield Static("📁", id="files-toggle")
+                yield TextArea(id="log", read_only=True)
+            with Vertical(id="files-col"):
+                yield Static("📁 Файлы", id="files-title")
+                yield ListView(id="files")
         yield Input(placeholder="Задача (Enter — запуск, Ctrl+Q — выход)", id="input")
         yield Footer()
 
     def on_mount(self) -> None:
         self.theme = "nord"
-        self.query_one("#chat", RichLog).write("[bold cyan]Панель агента готова.[/]")
-        self.query_one("#log", RichLog).write("[dim]События ReAct появятся здесь.[/]")
+        self._write_chat("[bold cyan]Панель агента готова.[/]")
+        self._log_write("[dim]События ReAct появятся здесь.[/]")
         self.react.on_step = self._on_step
         if self.initial_task:
-            self.query_one("#chat", RichLog).write("[bold cyan]Ты:[/] " + self.initial_task)
+            self._write_chat("[bold cyan]Ты:[/] " + self.initial_task)
             self.run_worker(partial(self._run_react, self.initial_task), thread=True, exclusive=True)
 
     # --- события ReAct (из потока) ---
@@ -124,24 +133,42 @@ class AgentApp(App):
 
     def _handle_final(self, data: dict) -> None:
         answer = data.get("answer") or ""
-        chat = self.query_one("#chat", RichLog)
-        chat.write("[bold green]Final Answer:[/]")
-        chat.write(answer)
-        found_path = None
+        self._write_chat("[bold green]Final Answer:[/]")
+        self._write_chat(answer)
         for m in RE_OUTPUT.findall(answer):
             p = Path(m)
             if p.exists():
-                chat.write(FileLink(str(p), name=p.name))
-                if found_path is None:
-                    found_path = p
-        if found_path is not None:
-            self._last_output_path = found_path
-            btn = Button("📥 Скачать файл", id="download-btn")
-            self.query_one("#actions", Horizontal).mount(btn)
+                self._add_output(p)
 
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        if event.button.id == "download-btn" and self._last_output_path:
-            self.deliver_binary(self._last_output_path, open_method="download")
+    def _add_output(self, p: Path) -> None:
+        if p in self._output_paths:
+            return
+        self._output_paths.append(p)
+        lv = self.query_one("#files", ListView)
+        lv.append(ListItem(Static(p.name)))
+        lv.index = len(self._output_paths) - 1
+
+    def on_click(self, event: events.Click) -> None:
+        try:
+            widget = event.widget
+        except Exception:
+            return
+        if widget is not None and widget.id == "files-toggle":
+            col = self.query_one("#files-col")
+            col.display = not col.display
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        idx = event.list_view.index
+        if idx is None or idx < 0 or idx >= len(self._output_paths):
+            return
+        target = self._output_paths[idx]
+        if not target.exists():
+            self._log_write(f"[red]файл исчез:[/] {target}")
+            return
+        try:
+            os.startfile(str(target))
+        except OSError as e:
+            self._log_write(f"[red]не открыть {target}:[/] {e}")
 
     def _handle_run_end(self, data: dict) -> None:
         reason = data.get("stopped_reason") or "?"
@@ -164,8 +191,24 @@ class AgentApp(App):
             f"{self._prompt_tokens}↑{self._completion_tokens}↓ | ${self._total_cost:.4f}"
         )
 
+    def action_copy(self) -> None:
+        for ta in (self.query_one("#chat", TextArea), self.query_one("#log", TextArea)):
+            selected = ta.selected_text
+            if selected:
+                self.copy_to_clipboard(selected)
+                return
+
+    def _write_chat(self, text: str) -> None:
+        self._chat_lines.append(RE_MARKUP.sub("", text))
+        ta = self.query_one("#chat", TextArea)
+        ta.load_text("\n".join(self._chat_lines))
+        ta.scroll_end(animate=False)
+
     def _log_write(self, text: str) -> None:
-        self.query_one("#log", RichLog).write(text)
+        self._log_lines.append(RE_MARKUP.sub("", text))
+        ta = self.query_one("#log", TextArea)
+        ta.load_text("\n".join(self._log_lines))
+        ta.scroll_end(animate=False)
 
     # --- input ---
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -173,7 +216,7 @@ class AgentApp(App):
         if not task:
             return
         self.query_one("#input", Input).clear()
-        self.query_one("#chat", RichLog).write(f"[bold cyan]Ты:[/] {task}")
+        self._write_chat(f"[bold cyan]Ты:[/] {task}")
         self._log_write(f"[dim]Запуск: {task}[/]")
         self.run_worker(partial(self._run_react, task), thread=True, exclusive=True)
 
@@ -188,7 +231,7 @@ class AgentApp(App):
         if not text:
             return
         p = Path(text)
-        if p.suffix.lower() in {".xlsm", ".xlsb", ".xls", ".csv"} and p.exists():
+        if p.suffix.lower() in {".xlsx", ".xlsm", ".xlsb", ".xls", ".csv"} and p.exists():
             inp = self.query_one("#input", Input)
             inp.value = text
             inp.focus()
