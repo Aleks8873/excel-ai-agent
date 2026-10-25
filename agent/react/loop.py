@@ -125,6 +125,7 @@ class ReActLoop:
         vault=None,
     ):
         self.provider = provider
+        self._original_provider = provider
         self.fallback_provider = fallback_provider
         self._fallback_used = False
         self.vault = vault
@@ -348,6 +349,10 @@ class ReActLoop:
         return any(c.exists() for c in candidates)
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
+        # Сброс fallback-состояния: TUI переиспользует объект react
+        # между прогонами, флаг/провайдер не должны «протекать».
+        self._fallback_used = False
+        self.provider = self._original_provider
         t_start = time.time()
 
         result = ReActResult()
