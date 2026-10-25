@@ -130,8 +130,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[tui] ошибка: {error}", file=sys.stderr)
         return 2
     if not task:
-        print("Использование: python -m agent.tui [--apply] [--cloud-<ключ>] <задача>", file=sys.stderr)
-        return 1
+        task = ""
 
     try:
         react = build_react(

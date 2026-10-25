@@ -8,8 +8,8 @@ from pathlib import Path
 
 from textual import events
 from textual.app import App, ComposeResult
-from textual.containers import Horizontal
-from textual.widgets import Footer, Header, Input, RichLog, Static
+from textual.containers import Horizontal, Vertical
+from textual.widgets import Button, Footer, Header, Input, RichLog, Static
 from textual_filelink import FileLink
 
 from agent.react.loop import ReActLoop
@@ -30,8 +30,8 @@ class AgentApp(App):
     CSS = """
     #status { dock: top; height: 1; background: $panel; color: $text; padding: 0 1; }
     #main { height: 1fr; }
-    #chat { width: 2fr; border: solid $primary; padding: 0 1; }
-    #log { width: 1fr; border: solid $secondary; padding: 0 1; }
+    #chat { width: 2fr; border: solid $primary; padding: 1 2; }
+    #log { width: 1fr; border: solid $secondary; padding: 1 2; }
     #input { dock: bottom; height: 3; }
     """
     BINDINGS = [("ctrl+q", "quit", "Quit")]
@@ -54,17 +54,21 @@ class AgentApp(App):
         self._prompt_tokens = 0
         self._completion_tokens = 0
         self._thread_id = threading.get_ident()
+        self._last_output_path = None
 
     def compose(self) -> ComposeResult:
         yield Header()
         yield StatusBar("готов", id="status")
         with Horizontal(id="main"):
-            yield RichLog(id="chat", markup=True, wrap=True)
+            with Vertical(id="chat-col"):
+                yield RichLog(id="chat", markup=True, wrap=True)
+                yield Horizontal(id="actions")
             yield RichLog(id="log", markup=True, wrap=True)
         yield Input(placeholder="Задача (Enter — запуск, Ctrl+Q — выход)", id="input")
         yield Footer()
 
     def on_mount(self) -> None:
+        self.theme = "nord"
         self.query_one("#chat", RichLog).write("[bold cyan]Панель агента готова.[/]")
         self.query_one("#log", RichLog).write("[dim]События ReAct появятся здесь.[/]")
         self.react.on_step = self._on_step
@@ -123,10 +127,21 @@ class AgentApp(App):
         chat = self.query_one("#chat", RichLog)
         chat.write("[bold green]Final Answer:[/]")
         chat.write(answer)
+        found_path = None
         for m in RE_OUTPUT.findall(answer):
             p = Path(m)
             if p.exists():
                 chat.write(FileLink(str(p), name=p.name))
+                if found_path is None:
+                    found_path = p
+        if found_path is not None:
+            self._last_output_path = found_path
+            btn = Button("📥 Скачать файл", id="download-btn")
+            self.query_one("#actions", Horizontal).mount(btn)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "download-btn" and self._last_output_path:
+            self.deliver_binary(self._last_output_path, open_method="download")
 
     def _handle_run_end(self, data: dict) -> None:
         reason = data.get("stopped_reason") or "?"

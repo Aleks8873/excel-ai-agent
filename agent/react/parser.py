@@ -147,17 +147,12 @@ def _parse_action_input(raw: str) -> dict:
         # Попытка 2: раскрыть escape-последовательности вручную
         # \\" → ", \\n → \n, \\\\ → \\
         if "\\" in inner:
-            try:
-                unescaped = inner.encode("utf-8").decode("unicode_escape")
-                # unicode_escape может испортить кириллицу — если что, откатим
-                try:
-                    unescaped.encode("utf-8")
-                except UnicodeEncodeError:
-                    unescaped = None
-                if unescaped:
-                    inner = unescaped
-            except Exception:
-                pass
+            # Безопасно раскрываем только базовые escape-последовательности, не трогая кириллицу
+            inner = re.sub(
+                r'\\([nrt"\\\\])',
+                lambda m: {'n': '\n', 'r': '\r', 't': '\t', '"': '"', '\\': '\\'}[m.group(1)],
+                inner,
+            )
 
         # Попытка 3: обычный JSON из inner после unescape
         try:
