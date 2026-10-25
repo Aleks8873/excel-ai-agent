@@ -44,3 +44,4 @@ pyOpenVBA==6.5.0
 # TUI
 textual==8.2.8
 textual-filelink==0.10.1
+textual-serve==1.1.3
