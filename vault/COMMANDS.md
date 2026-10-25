@@ -1,6 +1,6 @@
-﻿# COMMANDS — быстрый доступ
+# COMMANDS — быстрый доступ
 
-Обновлено: 2026-10-25. HEAD: 3895263 (ноут = стационар).
+Обновлено: 2026-10-25. HEAD: d80db37 (ноут = стационар).
 Ноут: D:\Агент. Стационар: C:\Агент.
 
 ---
@@ -127,7 +127,8 @@
 
   cd D:\Агент
   $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"
-  " /agent --cloud-nemotron-super D:\Агент\output\kaggle_cafe_dirty.xlsm Очисти файл, проанализируй и сделай сводную на своё усмотрение`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py 2>&1 | Out-File -FilePath D:\Агент\_run.log -Encoding UTF8
+  " /agent --cloud-nemotron-ultra 
+  **Очисти файл, проанализируй и сделай сводную на своё усмотрение, все расчеты которые сделаны должны быть с формулами, в ячейках сохрани формулы где они должны быть `D:\Агент\output\dirty_cafe_sales.csv`**`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py 2>&1 | Out-File -FilePath D:\Агент\_run.log -Encoding UTF8
   Remove-Item Env:PYTHONIOENCODING, Env:PYTHONUTF8
 
 Просмотр лога:
