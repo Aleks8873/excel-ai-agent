@@ -313,17 +313,17 @@ def parse_react(text: str) -> ReActStep:
     if m:
         step.thought = m.group(1).strip()
 
-    # Action — приоритет над Final Answer.
-    # Если модель выдала ОБА, сначала выполняем Action.
+    # Action — заполняем, но НЕ return: Final Answer может быть в том же ответе.
+    # loop.py проверяет is_final ПЕРВЫМ — если оба, вернётся по final,
+    # action не выполнится (правило 8 нарушено моделью — но финальный ответ не теряем).
     m = RE_ACTION.search(text)
     if m:
         step.action = m.group(1).strip()
         m_in = RE_ACTION_INPUT.search(text)
         if m_in:
             step.action_input = _parse_action_input(m_in.group(1))
-        return step
 
-    # Final Answer — только если Action нет
+    # Final Answer — ищем ВСЕГДА, даже если Action найден.
     m = RE_FINAL.search(text)
     if m:
         step.final_answer = m.group(1).strip()
