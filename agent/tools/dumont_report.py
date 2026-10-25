@@ -118,19 +118,26 @@ class CreateReportTool(BaseTool):
         try:
             if pivot_columns:
                 # Строим ПОЛНУЮ матрицу index × columns с нулями.
+                # dropna в pivot_table убран в pandas 3.0
+                # (new implementation не вводит NA-строки — dropna не нужен,
+                # а явный dropna=False бросает ValueError). fill_value=0
+                # достаточно: пропуски заполняются нулями ДО pivot.
                 full = df.pivot_table(
                     values=pivot_values,
                     index=pivot_index,
                     columns=pivot_columns,
                     aggfunc=aggfunc,
                     fill_value=0,
-                    dropna=False,
                 ).fillna(0)
 
-                # Разворачиваем обратно в "длинный" формат
+                # Разворачиваем обратно в "длинный" формат.
+                # stack() без dropna: в pandas 3.0 dropna убран (new implementation
+                # не вводит NA-строки — dropna не нужен, явный dropna=False
+                # бросает ValueError). fill_value=0 в pivot_table уже заполнил
+                # пропуски нулями; fillna('N/A') ниже страхует от 'nan'.
                 df = full.stack().reset_index()
                 df.columns = [pivot_index, pivot_columns, pivot_values]
-                df[pivot_columns] = df[pivot_columns].astype(str)
+                df[pivot_columns] = df[pivot_columns].fillna("N/A").astype(str)
             else:
                 if "Итого" in df.columns:
                     return ToolResult(
