@@ -664,17 +664,19 @@ class ReadCsvTool(BaseTool):
 # ---------------------------------------------------------------- run_python
 
 class RunPythonTool(BaseTool):
-    """Запускает Python-скрипт в sandbox: timeout 10 сек, cwd — корень проекта."""
+    """Запускает Python-скрипт в sandbox: timeout 60 сек, cwd — корень проекта."""
 
     name = "run_python"
     description = (
         "Запустить Python-код. Аргументы: code (строка с кодом). "
-        "Timeout 10 секунд. Рабочая директория — корень проекта (D:\\Агент). "
+        "Timeout 60 секунд. Рабочая директория — корень проекта (D:\\Агент). "
         "Входные файлы (sales_q1.xlsx и т.п.) — по имени, без префиксов. "
+        "Чтение .xlsm/.xlsx 10k+ строк через pd.read_excel может занять 10–20 сек — "
+        "это нормально, не паникуй и не перебирай пути. "
         "Писать результаты — в output/ явно (например, 'output/report.xlsx')."
     )
 
-    def __init__(self, safe_dir: str = "output", timeout: int = 10):
+    def __init__(self, safe_dir: str = "output", timeout: int = 60):
         self.output_dir = Path(safe_dir).resolve()
         self.output_dir.mkdir(parents=True, exist_ok=True)
         # cwd для subprocess — корень проекта (родитель output/)
