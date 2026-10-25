@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import threading
+from functools import partial
 from pathlib import Path
 
 from textual import events
@@ -69,7 +70,7 @@ class AgentApp(App):
         self.react.on_step = self._on_step
         if self.initial_task:
             self.query_one("#chat", RichLog).write("[bold cyan]Ты:[/] " + self.initial_task)
-            self.run_worker(self._run_react(self.initial_task), thread=True, exclusive=True)
+            self.run_worker(partial(self._run_react, self.initial_task), thread=True, exclusive=True)
 
     # --- события ReAct (из потока) ---
     def _on_step(self, event_type: str, data: dict) -> None:
@@ -159,7 +160,7 @@ class AgentApp(App):
         self.query_one("#input", Input).clear()
         self.query_one("#chat", RichLog).write(f"[bold cyan]Ты:[/] {task}")
         self._log_write(f"[dim]Запуск: {task}[/]")
-        self.run_worker(self._run_react(task), thread=True, exclusive=True)
+        self.run_worker(partial(self._run_react, task), thread=True, exclusive=True)
 
     def _run_react(self, task: str) -> None:
         try:
