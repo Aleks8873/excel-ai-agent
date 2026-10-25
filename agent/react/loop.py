@@ -291,17 +291,11 @@ class ReActLoop:
                 if p:
                     paths.append(str(p))
 
-        # Плюс — пути, явно упомянутые в задаче
-        if task:
-            import re
-            # Ищем что-то типа output/что-то.xlsx или output\что-то.xlsx
-            matches = re.findall(
-                r"output[\\/][\w\-.]+\.(?:xlsx|xlsm|xls|csv|md|txt|png)",
-                task,
-                flags=re.IGNORECASE,
-            )
-            for m in matches:
-                paths.append(m)
+        # Пути из task НЕ собираем: там могут быть входные файлы (например,
+        # output/dirty_cafe_sales.csv), которые модель читает, а не создаёт.
+        # Автопроверка _file_exists с min_mtime принимала их за "не созданные"
+        # и добавляла ложное предупреждение в final_answer (факт 2026-10-25).
+        # Ожидаемые файлы — только из Action Input write_file/write_excel/create_report.
 
         # Убираем дубли, сохраняя порядок
         seen = set()

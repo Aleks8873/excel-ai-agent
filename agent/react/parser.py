@@ -138,6 +138,16 @@ def _parse_action_input(raw: str) -> dict:
         try:
             parsed = json.loads(inner)
             if isinstance(parsed, dict):
+                # Если dict — только {"_raw": "<json-строка>"} — распарсить внутренний.
+                # Модель иногда упаковывает Action Input в "_raw": "{\"code\": ...}".
+                if set(parsed.keys()) == {"_raw"} and isinstance(parsed["_raw"], str):
+                    inner_raw = parsed["_raw"]
+                    try:
+                        inner_parsed = json.loads(inner_raw)
+                        if isinstance(inner_parsed, dict):
+                            return _clean_keys(inner_parsed)
+                    except json.JSONDecodeError:
+                        pass
                 return _clean_keys(parsed)
             if isinstance(parsed, str):
                 inner = parsed
@@ -168,6 +178,15 @@ def _parse_action_input(raw: str) -> dict:
     try:
         parsed = json.loads(raw)
         if isinstance(parsed, dict):
+            # {"_raw": "<json-строка>"} — распарсить внутренний (модель упаковывает Action Input).
+            if set(parsed.keys()) == {"_raw"} and isinstance(parsed["_raw"], str):
+                inner_raw = parsed["_raw"]
+                try:
+                    inner_parsed = json.loads(inner_raw)
+                    if isinstance(inner_parsed, dict):
+                        return _clean_keys(inner_parsed)
+                except json.JSONDecodeError:
+                    pass
             return _clean_keys(parsed)
     except json.JSONDecodeError:
         pass
