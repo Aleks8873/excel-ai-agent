@@ -196,7 +196,10 @@ class WriteExcelTool(BaseTool):
         "data (список списков), sheet (опционально, по умолчанию 'Sheet1'), "
         "formulas (dict: ячейка → формула, напр. {\"B4\": \"=SUM(B2:B3)\"}; "        "или вложенный dict: лист → {ячейка: формула}, напр. {\"Pivot\": {\"F2\": \"=SUM(B2:E2)\"}}), "
         "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
-        "append (True — дописать лист в существующий файл, False — новый файл)."
+        "append (True — дописать лист в существующий файл, False — новый файл), "
+        "data_from_file (dict: лист → путь к CSV/XLSX. Читает данные из файла "
+        "вместо передачи огромного списка в чат. Для Data-листа 100+ строк — "
+        "ОБЯЗАТЕЛЬНО используй это, а не data)."
     )
 
     def __init__(self, safe_dir: str = "output"):
@@ -211,16 +214,38 @@ class WriteExcelTool(BaseTool):
         formulas: dict | None = None,
         formulas_mode: str = "values",
         append: bool = False,
+        data_from_file: dict | None = None,
         **_,
     ) -> ToolResult:
         if not path:
             return ToolResult(ok=False, content="", error="path не задан")
-        if not data:
-            return ToolResult(ok=False, content="", error="data пуст")
+
+        # data_from_file: читаем CSV/XLSX в from_file_sheets
+        from_file_sheets: dict[str, list] = {}
+        if data_from_file:
+            import pandas as pd
+            for sheet_name, file_path in data_from_file.items():
+                fp = Path(file_path)
+                if not fp.exists():
+                    return ToolResult(ok=False, content="", error=f"Файл не найден: {file_path}")
+                try:
+                    if fp.suffix.lower() == ".csv":
+                        df = pd.read_csv(fp)
+                    elif fp.suffix.lower() in (".xlsx", ".xls", ".xlsm"):
+                        df = pd.read_excel(fp)
+                    else:
+                        return ToolResult(ok=False, content="", error=f"Неподдерживаемый формат: {fp.suffix}")
+                    rows = [df.columns.tolist()] + df.values.tolist()
+                    from_file_sheets[str(sheet_name)] = rows
+                except Exception as e:
+                    return ToolResult(ok=False, content="", error=f"Ошибка чтения {file_path}: {e}")
+
+        if not data and not from_file_sheets:
+            return ToolResult(ok=False, content="", error="data пуст (и data_from_file не задан)")
 
         # Нормализация data: list -> {sheet: list}; dict -> как есть
         if isinstance(data, dict):
-            data_by_sheet = {}
+            data_by_sheet = dict(from_file_sheets)  # сначала из файлов
             for sh, rows in data.items():
                 if not isinstance(rows, (list, tuple)):
                     return ToolResult(
@@ -229,7 +254,9 @@ class WriteExcelTool(BaseTool):
                     )
                 data_by_sheet[str(sh)] = list(rows)
         else:
-            data_by_sheet = {sheet: list(data)}
+            data_by_sheet = dict(from_file_sheets)  # сначала из файлов
+            if data:
+                data_by_sheet[sheet] = list(data)
 
         # Правило 25: критерии SUMIFS/COUNTIFS/AVERAGEIFS — ссылки на ячейки, не литералы.
         # Если модель пишет SUMIFS(..., "Иванов", ...) — отчёт "залипает" на одном значении.
