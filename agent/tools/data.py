@@ -81,6 +81,13 @@ def normalize_df(df, empty=False):
     import bizpack as bp
     orig_cols = list(df.columns)
     n_raw = len(df)
+    if n_raw == 0:
+        # #2: пустая таблица (0 строк) — bp.clean может упасть.
+        # Возвращаем как есть, ставим attrs, чтобы вызывающий видел.
+        df.attrs["rows_raw"] = 0
+        df.attrs["rows_clean"] = 0
+        df.attrs["dropped_empty"] = 0
+        return df
     clean = bp.clean(df.copy(), empty=empty)
     if len(clean.columns) == len(orig_cols):
         clean.columns = orig_cols
