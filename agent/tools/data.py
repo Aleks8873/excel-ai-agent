@@ -434,7 +434,38 @@ class WriteExcelTool(BaseTool):
                 )
 
         mode_info = " (append)" if append and target.exists() else ""
-        return ToolResult(ok=True, content=f"Записано: {target}{mode_info}{recalc_info}")
+        cols_info = ""
+        if data_from_file:
+            # Подсказка модели: точные буквы колонок на записанных листах.
+            # Факт 2026-10-26: модель путала D (Сумма) и E (Дата) из-за того,
+            # что pandas в .head() показывает индекс — сдвиг на 1.
+            try:
+                import openpyxl as _oxl
+                from openpyxl.utils import get_column_letter
+                _wb = _oxl.load_workbook(target, read_only=True)
+                parts = []
+                for _sh_name in data_from_file:
+                    if _sh_name in _wb.sheetnames:
+                        _ws = _wb[_sh_name]
+                        _header = [c.value for c in next(_ws.iter_rows(min_row=1, max_row=1))]
+                        _cols = []
+                        for _i, _h in enumerate(_header, 1):
+                            if _h is not None:
+                                _cols.append(f"{get_column_letter(_i)}={_h}")
+                        parts.append(f"{_sh_name}: " + ", ".join(_cols))
+                _wb.close()
+                if parts:
+                    cols_info = (
+                        "\n\n\u26a0\ufe0f \u041a\u041e\u041b\u041e\u041d\u041a\u0418 "
+                        "\u043d\u0430 \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u043d\u044b\u0445 "
+                        "\u043b\u0438\u0441\u0442\u0430\u0445 (\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 "
+                        "\u044d\u0442\u0438 \u0431\u0443\u043a\u0432\u044b \u0432 SUMIFS, "
+                        "\u043d\u0435 \u0443\u0433\u0430\u0434\u044b\u0432\u0430\u0439):\n"
+                        + "\n".join(parts)
+                    )
+            except Exception:
+                pass
+        return ToolResult(ok=True, content=f"Записано: {target}{mode_info}{recalc_info}{cols_info}")
 
     def _normalize_formulas(self, formulas: dict, default_sheet: str) -> dict:
         """Приводит formulas к виду {лист: {ячейка: формула}}.
