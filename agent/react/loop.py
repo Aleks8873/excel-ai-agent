@@ -261,6 +261,12 @@ class ReActLoop:
                 f"Доступные: {', '.join(self.tools.keys())}"
             )
 
+        # Защита от парсер-ошибки: если Action Input слишком большой,
+        # парсер вернул {"_raw": "<сообщение>"}. Не вызываем инструмент
+        # (получим TypeError), а возвращаем это сообщение модели.
+        if set(step.action_input.keys()) == {"_raw"}:
+            return str(step.action_input["_raw"])
+
         tool = self.tools[step.action]
         try:
             result = tool.run(**step.action_input)

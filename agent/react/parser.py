@@ -220,13 +220,24 @@ def _parse_action_input(raw: str) -> dict:
         except json.JSONDecodeError:
             pass
 
-    # Попытка: если content огромный — обрезать и вернуть как _raw с path
+    # Защита от переполнения: если Action Input слишком большой —
+    # НЕ обрезаем молча, а возвращаем понятную ошибку в _raw.
+    # Факт 2026-10-26: молчаливая обрезка (path только) ломала write_excel
+    # и run_python (code не задан), модель тратила 20 шагов.
     if len(raw) > 5000:
-        # Пытаемся вытащить path через regex
-        import re as _re
-        m = _re.search(r'"path"\s*:\s*"([^"]+)"', raw)
-        if m:
-            return {"path": m.group(1), "_raw_content": raw}
+        return {
+            "_raw": (
+                f"\u26a0\ufe0f Action Input \u0441\u043b\u0438\u0448\u043a\u043e\u043c "
+                f"\u0431\u043e\u043b\u044c\u0448\u043e\u0439 ({len(raw)} \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432, "
+                "\u043b\u0438\u043c\u0438\u0442 5000). "
+                "\u041d\u0415 \u043f\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0439 \u0431\u043e\u043b\u044c\u0448\u0438\u0435 "
+                "\u0434\u0430\u043d\u043d\u044b\u0435 \u0447\u0435\u0440\u0435\u0437 chat. "
+                "\u0418\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 run_python \u0441 "
+                "\u0447\u0442\u0435\u043d\u0438\u0435\u043c \u0438\u0437 \u0444\u0430\u0439\u043b\u0430 "
+                "\u0438\u043b\u0438 write_excel \u0442\u043e\u043b\u044c\u043a\u043e \u0434\u043b\u044f "
+                "\u0430\u0433\u0440\u0435\u0433\u0430\u0442\u043e\u0432 (5\u201320 \u0441\u0442\u0440\u043e\u043a)."
+            )
+        }
     # Совсем не получилось
     return {"_raw": raw}
 
