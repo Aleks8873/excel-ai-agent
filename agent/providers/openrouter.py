@@ -14,12 +14,22 @@ class OpenRouterProvider(BaseProvider):
         self,
         api_key: str | None = None,
         model: str = "openrouter/free",
-        timeout: float = 120.0,
+        timeout: float | None = None,
         max_tokens: int = 16384,
     ):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
         self.model = model
-        self.timeout = timeout
+        # REACT_STEP_TIMEOUT — единый таймаут шага (0 = выключено).
+        # Если передан явно — приоритет, иначе из env, иначе 120.0.
+        if timeout is not None:
+            self.timeout = timeout
+        else:
+            _env = os.getenv("REACT_STEP_TIMEOUT")
+            try:
+                _v = float(_env) if _env else 120.0
+            except ValueError:
+                _v = 120.0
+            self.timeout = _v if _v > 0 else 120.0
         self.max_tokens = max_tokens
         self.base_url = "https://openrouter.ai/api/v1"
 

@@ -1,4 +1,5 @@
 import json
+import os
 import time
 import httpx
 from typing import Callable
@@ -14,12 +15,22 @@ class OllamaProvider(BaseProvider):
         self,
         base_url: str = "http://127.0.0.1:11434",
         model: str = "qwen2.5-coder:3b-instruct",
-        timeout: float = 180.0,
+        timeout: float | None = None,
         keep_alive: str = "30m",
     ):
         self.base_url = base_url.rstrip("/")
         self.model = model
-        self.timeout = timeout
+        # REACT_STEP_TIMEOUT — единый таймаут шага (0 = выключено).
+        # Если передан явно — приоритет, иначе из env, иначе 180.0.
+        if timeout is not None:
+            self.timeout = timeout
+        else:
+            _env = os.getenv("REACT_STEP_TIMEOUT")
+            try:
+                _v = float(_env) if _env else 180.0
+            except ValueError:
+                _v = 180.0
+            self.timeout = _v if _v > 0 else 180.0
         self.keep_alive = keep_alive
 
     def is_available(self) -> bool:

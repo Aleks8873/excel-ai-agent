@@ -5,6 +5,8 @@ import time
 
 from dataclasses import dataclass, field
 
+import os
+
 from agent.providers.base import BaseProvider, Message
 from agent.tools import BaseTool
 from .parser import ReActStep, parse_react
@@ -407,7 +409,42 @@ class ReActLoop:
                     sys.stdout.flush()
 
             try:
-                response = self.provider.chat(messages, on_token=on_token)
+                # 1b (C, гибрид): step_timeout на вызов модели.
+                # Уровень 1 — httpx.Timeout(read=REACT_STEP_TIMEOUT) в провайдере.
+                # Уровень 2 — ThreadPoolExecutor: страховка от "медленного ручья"
+                # (стрим отдаёт по байту, read сбрасывается). Поток httpx не
+                # убиваем — future.result перестаёт ждать; httpx прибьёт поток
+                # по read-таймауту, если молчит.
+                _step_timeout = 0.0
+                try:
+                    _step_timeout = float(os.getenv("REACT_STEP_TIMEOUT", "0") or 0)
+                except ValueError:
+                    _step_timeout = 0.0
+                if _step_timeout > 0:
+                    import concurrent.futures
+                    _pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+                    try:
+                        _fut = _pool.submit(self.provider.chat, messages, on_token)
+                        try:
+                            response = _fut.result(timeout=_step_timeout + 30.0)
+                        except concurrent.futures.TimeoutError:
+                            _fut.cancel()
+                            result.stopped_reason = "step_timeout"
+                            result.final_answer = (
+                                f"Модель не ответила за {int(_step_timeout)}s "
+                                "(step_timeout). Остановлено без ретрая."
+                            )
+                            self._log(f"[TIMEOUT] {result.final_answer}")
+                            result.elapsed_total = time.time() - t_start
+                            self._log_expense(result)
+                            self._save_session(result, task, messages)
+                            self._emit("final", {"answer": result.final_answer})
+                            self._emit("run_end", self._run_end_data(result))
+                            return result
+                    finally:
+                        _pool.shutdown(wait=False)
+                else:
+                    response = self.provider.chat(messages, on_token=on_token)
                 if self.verbose:
                     sys.stdout.write("\n")
                     sys.stdout.flush()
