@@ -629,22 +629,20 @@ class ReActLoop:
                     content=f"Observation: {observation}",
                 ))
 
-                # Ранний выход: файл создан, final_answer не ждём (цель №2).
-                # expected пуст для run_python (правило 22) — fallback по output/.
-                if step.action in dangerous:
+                # Ранний выход: только write_file / write_vba (один инструмент —
+                # один готовый файл). write_excel/create_report НЕ триггерят:
+                # модель пишет отчёт в два приёма (каркас + Data через run_python),
+                # ранний выход по каркасу оставляет Data пустым (факт 2026-10-26:
+                # eval 4/5, Pivot!F6=0, лист Data пустой).
+                if step.action in {"write_file", "write_vba"}:
                     expected_now = self._collect_expected_files(result.steps, task)
                     done = bool(expected_now) and all(
                         self._file_exists(p, min_mtime=t_start) for p in expected_now
                     )
-                    new_files: list[str] = []
-                    if not done and not expected_now:
-                        new_files = self._new_files_in_output(t_start)
-                        done = bool(new_files)
                     if done:
-                        files = expected_now or new_files
                         result.stopped_reason = "early_exit_file_created"
                         result.final_answer = (
-                            f"Файл(ы) создан(ы): {', '.join(files)}. "
+                            f"Файл(ы) создан(ы): {', '.join(expected_now)}. "
                             "Остановлено по раннему выходу (final_answer не дождались)."
                         )
                         self._log(f"[EARLY_EXIT] {result.final_answer}")
