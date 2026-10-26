@@ -100,7 +100,7 @@ class ReActResult:
     """Результат ReAct-цикла."""
     final_answer: str = ""
     steps: list[ReActStep] = field(default_factory=list)
-    stopped_reason: str = ""  # "final_answer" | "max_steps" | "error" | "empty"
+    stopped_reason: str = ""  # "final_answer" | "max_steps" | "error" | "empty" | "model_broken" | "write_file_loop" | "loop_detected" | "early_exit_file_created"
     iterations: int = 0
     total_prompt_tokens: int = 0
     total_completion_tokens: int = 0
@@ -347,6 +347,29 @@ class ReActLoop:
                     return True
             return False
         return any(c.exists() for c in candidates)
+
+    def _new_files_in_output(self, t_start: float) -> list[str]:
+        """Файлы в output/ с mtime > t_start.
+
+        Fallback для раннего выхода, когда _collect_expected_files вернул
+        пусто: модель пишет Data-лист через run_python + to_excel (правило 22),
+        а expected собирается только из write_file/write_excel/create_report.
+        """
+        from pathlib import Path
+        output_dir = Path.cwd() / "output"
+        if not output_dir.is_dir():
+            return []
+        result = []
+        for p in output_dir.iterdir():
+            if not p.is_file():
+                continue
+            try:
+                if p.stat().st_mtime > t_start:
+                    result.append(f"output/{p.name}")
+            except OSError:
+                continue
+        return sorted(result)
+
     def run(self, task: str) -> ReActResult:
         """Запускает ReAct-цикл на задаче."""
         # Сброс fallback-состояния: TUI переиспользует объект react
@@ -568,6 +591,32 @@ class ReActLoop:
                     role="user",
                     content=f"Observation: {observation}",
                 ))
+
+                # Ранний выход: файл создан, final_answer не ждём (цель №2).
+                # expected пуст для run_python (правило 22) — fallback по output/.
+                if step.action in dangerous:
+                    expected_now = self._collect_expected_files(result.steps, task)
+                    done = bool(expected_now) and all(
+                        self._file_exists(p, min_mtime=t_start) for p in expected_now
+                    )
+                    new_files: list[str] = []
+                    if not done and not expected_now:
+                        new_files = self._new_files_in_output(t_start)
+                        done = bool(new_files)
+                    if done:
+                        files = expected_now or new_files
+                        result.stopped_reason = "early_exit_file_created"
+                        result.final_answer = (
+                            f"Файл(ы) создан(ы): {', '.join(files)}. "
+                            "Остановлено по раннему выходу (final_answer не дождались)."
+                        )
+                        self._log(f"[EARLY_EXIT] {result.final_answer}")
+                        self._emit("final", {"answer": result.final_answer})
+                        result.elapsed_total = time.time() - t_start
+                        self._log_expense(result)
+                        self._save_session(result, task, messages)
+                        self._emit("run_end", self._run_end_data(result))
+                        return result
                 continue
 
             # Модель не дала ни Action, ни Final Answer — просим уточнить
