@@ -250,6 +250,34 @@ class WriteExcelTool(BaseTool):
         if not data and not from_file_sheets:
             return ToolResult(ok=False, content="", error="data пуст (и data_from_file не задан)")
 
+        # Жёсткая защита от больших данных в чате (правило 22).
+        # Если в data > 30 строк — модель должна была сохранить в CSV
+        # и передать путь через data_from_file.
+        def _check_too_big(sh_name, rows):
+            if isinstance(rows, (list, tuple)) and len(rows) > 30:
+                return (
+                    f"\u041e\u0448\u0438\u0431\u043a\u0430: \u0432 data[{sh_name!r}] "
+                    f"{len(rows)} \u0441\u0442\u0440\u043e\u043a (>30). "
+                    "\u041d\u0415 \u043f\u0435\u0440\u0435\u0434\u0430\u0432\u0430\u0439 \u0431\u043e\u043b\u044c\u0448\u0438\u0435 "
+                    "\u0434\u0430\u043d\u043d\u044b\u0435 \u0447\u0435\u0440\u0435\u0437 data. "
+                    "\u0421\u043e\u0445\u0440\u0430\u043d\u0438 \u0438\u0445 \u0432 CSV "
+                    "\u0447\u0435\u0440\u0435\u0437 run_python (df.to_csv), "
+                    f"\u0430 \u0437\u0430\u0442\u0435\u043c \u043f\u0435\u0440\u0435\u0434\u0430\u0439 "
+                    f"\u043f\u0443\u0442\u044c \u0447\u0435\u0440\u0435\u0437 "
+                    f"data_from_file: {{\"{sh_name}\": \"output/file.csv\"}}."
+                )
+            return None
+
+        if isinstance(data, dict):
+            for sh, rows in data.items():
+                err = _check_too_big(sh, rows)
+                if err:
+                    return ToolResult(ok=False, content="", error=err)
+        elif isinstance(data, (list, tuple)):
+            err = _check_too_big(sheet, data)
+            if err:
+                return ToolResult(ok=False, content="", error=err)
+
         # Нормализация data: list -> {sheet: list}; dict -> как есть
         if isinstance(data, dict):
             data_by_sheet = dict(from_file_sheets)  # сначала из файлов
