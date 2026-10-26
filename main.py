@@ -42,7 +42,11 @@ def main():
         providers[key] = OpenRouterProvider(model=m["id"])
 
     # Дефолтное облако — для роутера (обычный чат)
-    cloud = providers.get("good") or next(iter(providers.values()))
+    cloud = (
+        providers.get("ultra")
+        or providers.get("good")
+        or next(iter(providers.values()))
+    )
 
     console.print("[dim]Проверяю провайдеров...[/]")
     console.print(f"  local  ({local.name}):   {'[green]OK[/]' if local.is_available() else '[red]нет[/]'}")
@@ -222,8 +226,8 @@ def main():
                 react_provider = providers[cloud_key]
                 provider_label = f"облако ({registry.model_id(cloud_key)})"
             else:
-                react_provider = local
-                provider_label = "локально"
+                react_provider = providers.get("ultra") or local
+                provider_label = "облако (ultra)" if "ultra" in providers else "локально"
 
             # P2.2: проверка дневного лимита ДО запуска ReAct
             if router.spent_today_usd >= router.daily_limit_usd:
@@ -239,12 +243,16 @@ def main():
             if fb_key and fb_key in providers:
                 react_fallback = providers[fb_key]
             else:
-                # Дефолтный fallback — super, если он не сам текущий
-                react_fallback = (
-                    providers.get("super")
-                    if cloud_key != "super"
-                    else None
-                )
+                react_fallback = None
+                for k in ("ultra", "good"):
+                    if k in providers and k != cloud_key:
+                        react_fallback = providers[k]
+                        break
+                if react_fallback is None:
+                    for k, p in providers.items():
+                        if k not in ("super", cloud_key):
+                            react_fallback = p
+                            break
             react = ReActLoop(
                 provider=react_provider,
                 tools=current_tools,

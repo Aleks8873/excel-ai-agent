@@ -88,13 +88,22 @@ def build_react(
             )
         react_provider = providers[cloud_key]
     else:
-        react_provider = local
+        react_provider = providers.get("ultra") or local
 
     fb_key = registry.fallback_for(cloud_key) if cloud_key else None
     if fb_key and fb_key in providers:
         react_fallback = providers[fb_key]
     else:
-        react_fallback = providers.get("super") if cloud_key != "super" else None
+        react_fallback = None
+        for k in ("ultra", "good"):
+            if k in providers and k != cloud_key:
+                react_fallback = providers[k]
+                break
+        if react_fallback is None:
+            for k, p in providers.items():
+                if k not in ("super", cloud_key):
+                    react_fallback = p
+                    break
 
     return ReActLoop(
         provider=react_provider,
