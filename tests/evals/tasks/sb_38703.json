@@ -1,0 +1,19 @@
+{
+  "id": "sb_38703",
+  "description": "SpreadsheetBench 38703: unmerge + count unique по блокам",
+  "prompt": "Реши задачу по книге tests/evals/fixtures/spreadsheetbench/38703/1_38703_init.xlsx. Инструкция пользователя — в файле tests/evals/fixtures/spreadsheetbench/38703/prompt.txt (читай через read_file). Результат сохрани в output/spreadsheetbench_38703_out.xlsx (формат .xlsx, формулы — живые, formulas_mode='keep'). Не меняй исходный файл.",
+  "input_files": [
+    "tests/evals/fixtures/spreadsheetbench/38703/1_38703_init.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/spreadsheetbench_38703_out.xlsx",
+    "golden_path": "tests/evals/fixtures/spreadsheetbench/38703/1_38703_golden.xlsx",
+    "answer_sheet": "Sheet1",
+    "answer_position": "H2:H24"
+  },
+  "checks": [
+    "file_exists",
+    "golden_match",
+    "no_formula_errors"
+  ]
+}

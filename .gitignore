@@ -72,3 +72,6 @@ PROJECT_MAP_OLD.md
 tests/evals/results/
 
 dirty_cafe_sales.csv
+
+# ¬нешние датасеты (SpreadsheetBench, WTM и т.п.)
+tests/evals/external/

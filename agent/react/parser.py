@@ -284,6 +284,19 @@ def parse_react(text: str) -> ReActStep:
     if not text or not text.strip():
         return step
 
+    # Защита: больше одного Action в одном шаге (модель путается, loop зацикливается)
+    _actions = RE_ACTION.findall(text)
+    if len(_actions) > 1:
+        # thought сохраняем, если он есть (не считаем шаг "пустым")
+        m_thought = re.search(r"Thought:\s*(.+?)(?=\n\s*(?:Action|Final Answer|Observation):|\Z)", text, re.DOTALL | re.IGNORECASE)
+        if m_thought:
+            step.thought = m_thought.group(1).strip()
+        step.action_input = {"_raw": (
+            "в шаге больше одного Action (" + ", ".join(_actions) + "). "
+            "Напиши ровно ОДИН Action + Action Input за шаг."
+        )}
+        return step
+
     # --- JSON-формат (Super/Ultra Nemotron и др.) ---
     stripped = text.strip()
     # Убираем markdown-обёртку ```json ... ```

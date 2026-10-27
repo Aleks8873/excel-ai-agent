@@ -1,0 +1,19 @@
+{
+  "id": "sb_38537",
+  "description": "SpreadsheetBench 38537: нумерация 010+ с пропусками, конкатенация с $B$2",
+  "prompt": "Реши задачу по книге tests/evals/fixtures/spreadsheetbench/38537/1_38537_init.xlsx. Инструкция пользователя — в файле tests/evals/fixtures/spreadsheetbench/38537/prompt.txt (читай через read_file). Результат сохрани в output/spreadsheetbench_38537_out.xlsx (формат .xlsx, формулы — живые, formulas_mode='keep'). Не меняй исходный файл.",
+  "input_files": [
+    "tests/evals/fixtures/spreadsheetbench/38537/1_38537_init.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/spreadsheetbench_38537_out.xlsx",
+    "golden_path": "tests/evals/fixtures/spreadsheetbench/38537/1_38537_golden.xlsx",
+    "answer_sheet": "Sheet1",
+    "answer_position": "A3:A36"
+  },
+  "checks": [
+    "file_exists",
+    "golden_match",
+    "no_formula_errors"
+  ]
+}

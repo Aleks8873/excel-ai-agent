@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 
 from .base import BaseTool, ToolResult
+import re
 
 
 # ------------------------------------------------------- helpers (формулы)
@@ -524,6 +525,80 @@ class WriteExcelTool(BaseTool):
             result[sh] = dict(fdict)
         return result
 
+    _XLWS_FUNCS = ("FILTER", "UNIQUE", "SORT", "SORTBY", "SEQUENCE", "RANDARRAY")
+
+    _IF_AGG_FUNCS = ("MEDIAN", "SUM", "AVERAGE", "MAX", "MIN", "COUNT")
+
+    _FORBIDDEN_FUNCS = ("LET",)
+
+    @classmethod
+    def _formula_has_forbidden(cls, formula: str) -> tuple[bool, str]:
+        """True, если формула содержит функцию, которую не пересчитывает formulas."""
+        for fn in cls._FORBIDDEN_FUNCS:
+            if re.search(r"\b" + fn + r"\s*\(", formula, flags=re.IGNORECASE):
+                return True, fn
+        return False, ""
+
+
+    @classmethod
+    def _formula_has_if_array(cls, formula: str) -> tuple[bool, str]:
+        """True, если внутри агрегата стоит IF(...) с диапазоном (двоеточие в условии).
+
+        Такая конструкция не пересчитывается библиотекой formulas (возвращает #NUM!),
+        файл формально не битый, но проверка/клиент значений не увидят.
+        """
+        for agg in cls._IF_AGG_FUNCS:
+            # ищем АГРЕГАТ(...IF(
+            pat = r"\b" + agg + r"\s*\([^()]*?\bIF\s*\("
+            for m in re.finditer(pat, formula, flags=re.IGNORECASE):
+                start = m.end()
+                # взять содержимое IF(...) до сбалансированной скобки
+                depth = 1
+                i = start
+                while i < len(formula) and depth > 0:
+                    ch = formula[i]
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                    i += 1
+                inner = formula[start:i-1]
+                # условие — до первой запятой на верхнем уровне
+                depth = 0
+                cond_end = len(inner)
+                for j, ch in enumerate(inner):
+                    if ch == "(":
+                        depth += 1
+                    elif ch == ")":
+                        depth -= 1
+                    elif ch == "," and depth == 0:
+                        cond_end = j
+                        break
+                cond = inner[:cond_end]
+                if ":" in cond:
+                    return True, agg
+        return False, ""
+
+
+    @classmethod
+    def _normalize_xlws(cls, formula: str) -> str:
+        """Добавляет префикс _xlfn._xlws. перед динамическими функциями, если его нет."""
+        for fn in cls._XLWS_FUNCS:
+            pattern = r"(?<![_\w.])" + fn + r"(?=\s*\()"
+            repl = "_xlfn._xlws." + fn
+            formula = re.sub(pattern, repl, formula)
+            formula = formula.replace("_xlfn._xlws._xlfn._xlws.", "_xlfn._xlws.")
+        return formula
+
+    @classmethod
+    def _is_dynamic_array(cls, formula: str) -> bool:
+        for fn in cls._XLWS_FUNCS:
+            if re.search(r"(?<![_\w.])" + fn + r"(?=\s*\()", formula):
+                return True
+            if ("_xlfn._xlws." + fn) in formula:
+                return True
+        return False
+
     def _write_formulas(self, target: Path, sheet: str, formulas: dict) -> str | None:
         """Записывает формулы в файл без пересчёта. Для режима keep."""
         try:
@@ -540,10 +615,31 @@ class WriteExcelTool(BaseTool):
                 wb.close()
                 return f"лист '{sheet}' не найден (есть: {names})"
             ws = wb[actual_sheet]
+            from openpyxl.worksheet.formula import ArrayFormula
             for cell_ref, formula in formulas.items():
                 if not isinstance(formula, str) or not formula.startswith("="):
                     wb.close()
                     return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
+                has_forbidden, fn_name = self._formula_has_forbidden(formula)
+                if has_forbidden:
+                    wb.close()
+                    return (
+                        f"формула содержит {fn_name}() — библиотека formulas её не "
+                        f"пересчитывает (ячейка {cell_ref}). Перепиши без {fn_name}: "
+                        f"используй MEDIAN(FILTER(диапазон, условие)) или AGGREGATE/SUMPRODUCT."
+                    )
+                has_if_arr, agg = self._formula_has_if_array(formula)
+                if has_if_arr:
+                    wb.close()
+                    return (
+                        f"формула {agg}(IF(...)) с диапазоном в условии не "
+                        f"пересчитывается библиотекой formulas (ячейка {cell_ref}). "
+                        f"Используй {agg}(FILTER(диапазон, условие)) или AGGREGATE/SUMPRODUCT."
+                    )
+                if self._is_dynamic_array(formula):
+                    normalized = self._normalize_xlws(formula)
+                    ws[cell_ref] = ArrayFormula(cell_ref, normalized)
+                    continue
                 ws[cell_ref] = formula
             wb.save(target)
             wb.close()
@@ -840,6 +936,14 @@ class RunPythonTool(BaseTool):
         venv_scripts = Path(sys.executable).parent
         env["PATH"] = str(venv_scripts) + os.pathsep + env.get("PATH", "")
 
+        # run_python: снимок output/*.xlsx до выполнения
+        _xlsx_before = {}
+        try:
+            for _p in self.output_dir.glob("*.xlsx"):
+                _xlsx_before[_p.name] = _p.stat().st_mtime
+        except OSError:
+            pass
+
         try:
             proc = subprocess.run(
                 [sys.executable, "-X", "utf8", str(script_path)],
@@ -851,6 +955,29 @@ class RunPythonTool(BaseTool):
                 cwd=str(self.work_dir),
                 env=env,
             )
+
+            # run_python: удалить .xlsx, созданные/перезаписанные этим запуском
+            _removed_xlsx = []
+            try:
+                for _p in self.output_dir.glob("*.xlsx"):
+                    _prev = _xlsx_before.get(_p.name)
+                    _cur = _p.stat().st_mtime
+                    if _prev is None or _cur > _prev:
+                        _p.unlink()
+                        _removed_xlsx.append(_p.name)
+            except OSError:
+                pass
+            if _removed_xlsx:
+                return ToolResult(
+                    ok=False,
+                    content="",
+                    error=(
+                        "run_python не должен писать финальный .xlsx в output/. "
+                        "Удалено: " + ", ".join(sorted(_removed_xlsx)) + ". "
+                        "Используй Action: write_excel (data или data_from_file) — "
+                        "он валидирует формулы и пишет ArrayFormula."
+                    ),
+                )
 
             output_parts = []
             if proc.stdout:

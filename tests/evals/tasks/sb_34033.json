@@ -1,0 +1,19 @@
+{
+  "id": "sb_34033",
+  "description": "SpreadsheetBench 34033: значение по дате между соседними датами + условие",
+  "prompt": "Реши задачу по книге tests/evals/fixtures/spreadsheetbench/34033/1_34033_init.xlsx. Инструкция пользователя — в файле tests/evals/fixtures/spreadsheetbench/34033/prompt.txt (читай через read_file). Результат сохрани в output/spreadsheetbench_34033_out.xlsx (формат .xlsx, формулы — живые, formulas_mode='keep'). Не меняй исходный файл.",
+  "input_files": [
+    "tests/evals/fixtures/spreadsheetbench/34033/1_34033_init.xlsx"
+  ],
+  "expected": {
+    "file_created": "output/spreadsheetbench_34033_out.xlsx",
+    "golden_path": "tests/evals/fixtures/spreadsheetbench/34033/1_34033_golden.xlsx",
+    "answer_sheet": "ExcelForum help",
+    "answer_position": "K6:K10"
+  },
+  "checks": [
+    "file_exists",
+    "golden_match",
+    "no_formula_errors"
+  ]
+}

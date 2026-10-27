@@ -364,6 +364,88 @@ def check_no_error_values(
     return True, f"чисто в {columns} (лист {sheet_name})"
 
 
+
+def check_golden_match(
+    report_path: str,
+    golden_path: str,
+    answer_sheet: str,
+    answer_position: str,
+    rel_tol: float = 1e-3,
+) -> tuple[bool, str]:
+    """Сверяет значения в answer_position нашей книги с golden (data_only)."""
+    import openpyxl
+    p = ROOT / report_path
+    g = ROOT / golden_path
+    if not p.exists():
+        return False, f"FAIL: {report_path} не найден"
+    if not g.exists():
+        return False, f"FAIL: golden не найден: {golden_path}"
+
+    wb_ours = openpyxl.load_workbook(p, data_only=True)
+    if answer_sheet not in wb_ours.sheetnames:
+        wb_ours.close()
+        return False, f"FAIL: лист {answer_sheet!r} не найден (есть: {wb_ours.sheetnames})"
+    ws_ours = wb_ours[answer_sheet]
+
+    if ":" in answer_position:
+        start, end = answer_position.split(":", 1)
+    else:
+        start = end = answer_position
+    cells = [c.coordinate for row in ws_ours[start:end] for c in row]
+
+    need_recalc = any(ws_ours[c].value is None for c in cells)
+    recalc = {}
+    if need_recalc:
+        try:
+            import formulas as fml
+            xl = fml.ExcelModel().loads(str(p)).finish()
+            sol = xl.calculate()
+            fname = p.name
+            for coord in cells:
+                key = f"'[{fname}]{answer_sheet.upper()}'!{coord.upper()}"
+                if key in sol:
+                    v = sol[key].value[0][0]
+                    recalc[coord] = v.item() if hasattr(v, "item") else v
+        except Exception as e:
+            wb_ours.close()
+            return False, f"ERROR: formulas: {type(e).__name__}: {e}"
+
+    def ours_val(coord: str):
+        v = ws_ours[coord].value
+        if v is None and coord in recalc:
+            return recalc[coord]
+        return v
+
+    wb_g = openpyxl.load_workbook(g, data_only=True)
+    ws_g = wb_g[answer_sheet]
+    mismatches = []
+    total = 0
+    for coord in cells:
+        total += 1
+        ours = ours_val(coord)
+        gold = ws_g[coord].value
+        if (ours is None or (isinstance(ours, str) and ours.strip() == "")) and            (gold is None or (isinstance(gold, str) and gold.strip() == "")):
+            continue
+        if isinstance(ours, (int, float)) and isinstance(gold, (int, float)):
+            denom = max(abs(gold), 1e-9)
+            if abs(ours - gold) / denom <= rel_tol:
+                continue
+            mismatches.append(f"{coord}: ours={ours} gold={gold}")
+            continue
+        if isinstance(ours, str) and isinstance(gold, str):
+            if ours.strip() == gold.strip():
+                continue
+            mismatches.append(f"{coord}: ours={ours!r} gold={gold!r}")
+            continue
+        mismatches.append(f"{coord}: ours={ours!r} gold={gold!r}")
+    wb_ours.close()
+    wb_g.close()
+
+    if not mismatches:
+        return True, f"OK: {total}/{total} ячеек совпало с golden"
+    return False, f"FAIL: {total - len(mismatches)}/{total} совпало, различия: {mismatches[:5]}"
+
+
 CHECKS = {
     "file_exists": lambda task: check_file_exists(task["expected"]["file_created"]),
     "total_sum_matches": lambda task: check_total_sum(
@@ -409,6 +491,13 @@ CHECKS = {
         task["expected"]["file_created"],
         task["expected"].get("no_error_sheet", "Data"),
         task["expected"].get("no_error_columns", ["Item", "Total Spent"]),
+    ),
+    "golden_match": lambda task: check_golden_match(
+        task["expected"]["file_created"],
+        task["expected"]["golden_path"],
+        task["expected"]["answer_sheet"],
+        task["expected"]["answer_position"],
+        task["expected"].get("golden_rel_tol", 1e-3),
     ),
 }
 
