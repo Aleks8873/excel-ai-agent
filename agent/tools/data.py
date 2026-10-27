@@ -527,9 +527,28 @@ class WriteExcelTool(BaseTool):
 
     _XLWS_FUNCS = ("FILTER", "UNIQUE", "SORT", "SORTBY", "SEQUENCE", "RANDARRAY")
 
+    _XLFN_FUNCS = (
+        "XLOOKUP", "XMATCH", "MAXIFS", "MINIFS", "IFS", "SWITCH", "IFNA",
+        "TEXTJOIN", "CONCAT", "TEXTBEFORE", "TEXTAFTER", "TEXTSPLIT",
+        "TOROW", "TOCOL", "WRAPROWS", "WRAPCOLS", "CHOOSECOLS", "CHOOSEROWS",
+        "TAKE", "DROP", "EXPAND", "HSTACK", "VSTACK",
+        "MAP", "REDUCE", "SCAN", "BYROW", "BYCOL", "MAKEARRAY", "LAMBDA",
+    )
+
+    @classmethod
+    def _normalize_xlfn(cls, formula: str) -> str:
+        """Добавляет _xlfn. перед новыми функциями, если его нет."""
+        for fn in cls._XLFN_FUNCS:
+            pattern = r"(?<![_\w.])" + fn + r"(?=\s*\()"
+            repl = "_xlfn." + fn
+            formula = re.sub(pattern, repl, formula)
+            formula = formula.replace("_xlfn._xlfn.", "_xlfn.")
+        return formula
+
+
     _IF_AGG_FUNCS = ("MEDIAN", "SUM", "AVERAGE", "MAX", "MIN", "COUNT")
 
-    _FORBIDDEN_FUNCS = ("LET",)
+    _FORBIDDEN_FUNCS = ("LET", "AGGREGATE")
 
     @classmethod
     def _formula_has_forbidden(cls, formula: str) -> tuple[bool, str]:
@@ -626,7 +645,8 @@ class WriteExcelTool(BaseTool):
                     return (
                         f"формула содержит {fn_name}() — библиотека formulas её не "
                         f"пересчитывает (ячейка {cell_ref}). Перепиши без {fn_name}: "
-                        f"используй MEDIAN(FILTER(диапазон, условие)) или AGGREGATE/SUMPRODUCT."
+                        f"MAXIFS/MINIFS/SUMIFS (поддерживаются), INDEX/MATCH/IF "
+                        f"(с ArrayFormula), или SUMPRODUCT."
                     )
                 has_if_arr, agg = self._formula_has_if_array(formula)
                 if has_if_arr:
@@ -640,6 +660,7 @@ class WriteExcelTool(BaseTool):
                     normalized = self._normalize_xlws(formula)
                     ws[cell_ref] = ArrayFormula(cell_ref, normalized)
                     continue
+                formula = self._normalize_xlfn(formula)
                 ws[cell_ref] = formula
             wb.save(target)
             wb.close()
