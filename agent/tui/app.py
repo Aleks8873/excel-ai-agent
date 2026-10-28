@@ -10,7 +10,7 @@ from pathlib import Path
 from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
-from textual.widgets import Footer, Header, Input, ListItem, ListView, Static, TextArea
+from textual.widgets import Button, Footer, Header, Input, ListItem, ListView, Static, TextArea
 
 from agent.react.loop import ReActLoop
 
@@ -36,6 +36,7 @@ class AgentApp(App):
     #files-col { width: 1fr; border: solid $accent; padding: 1 1; }
     #files { height: 1fr; }
     #input { dock: bottom; height: 3; }
+    #new-task { dock: bottom; height: 3; width: 20; }
     """
     BINDINGS = [("ctrl+q", "quit", "Quit"), ("ctrl+insert", "copy", "Copy")]
 
@@ -60,6 +61,9 @@ class AgentApp(App):
         self._output_paths: list[Path] = []
         self._chat_lines: list[str] = []
         self._log_lines: list[str] = []
+        # Пауза ask_user: задача и результат, на котором остановились.
+        self._pending_task: str | None = None
+        self._pending_result = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -73,6 +77,7 @@ class AgentApp(App):
             with Vertical(id="files-col"):
                 yield Static("📁 Файлы", id="files-title")
                 yield ListView(id="files")
+        yield Button("Новая задача", id="new-task", disabled=True)
         yield Input(placeholder="Задача (Enter — запуск, Ctrl+Q — выход)", id="input")
         yield Footer()
 
@@ -95,6 +100,7 @@ class AgentApp(App):
             "error": self._handle_error,
             "final": self._handle_final,
             "run_end": self._handle_run_end,
+            "need_info": self._handle_need_info,
         }.get(event_type)
         if handler is None:
             return
@@ -130,6 +136,14 @@ class AgentApp(App):
 
     def _handle_error(self, data: dict) -> None:
         self._log_write(f"[red]ERROR:[/] {data.get('message', '')}")
+
+    def _handle_need_info(self, data: dict) -> None:
+        question = data.get('question') or ''
+        self._write_chat("[bold yellow]❓ Вопрос:[/] " + question)
+        self._write_chat("[dim]Ответь в поле ввода (Enter). Новая задача — кнопка «Новая задача» или /new <задача>.[/]")
+        self._log_write(f"[yellow]need_info:[/] {question}")
+        self._enable_new_task(True)
+        self._set_status("ждёт ответа на вопрос")
 
     def _handle_final(self, data: dict) -> None:
         answer = data.get("answer") or ""
@@ -212,19 +226,74 @@ class AgentApp(App):
 
     # --- input ---
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        task = event.value.strip()
-        if not task:
+        text = event.value.strip()
+        if not text:
             return
         self.query_one("#input", Input).clear()
-        self._write_chat(f"[bold cyan]Ты:[/] {task}")
-        self._log_write(f"[dim]Запуск: {task}[/]")
-        self.run_worker(partial(self._run_react, task), thread=True, exclusive=True)
+
+        # Запасной путь к новой задаче при активной паузе.
+        if self._pending_result is not None and text.startswith("/new "):
+            text = text[len("/new "):].strip()
+            self._clear_pending()
+            if not text:
+                self._write_chat("[dim]Вопрос отменён. Жду новую задачу.[/]")
+                return
+
+        if self._pending_result is not None:
+            # Пауза активна -> это ответ, продолжаем тот же прогон.
+            self._write_chat(f"[bold cyan]Ответ:[/] {text}")
+            self._log_write(f"[dim]resume: {text}[/]")
+            self.run_worker(partial(self._resume_react, text), thread=True, exclusive=True)
+            return
+
+        self._write_chat(f"[bold cyan]Ты:[/] {text}")
+        self._log_write(f"[dim]Запуск: {text}[/]")
+        self.run_worker(partial(self._run_react, text), thread=True, exclusive=True)
 
     def _run_react(self, task: str) -> None:
         try:
-            self.react.run(task)
+            r = self.react.run(task)
+            self._after_run(task, r)
         except Exception as e:
             self.call_from_thread(self._log_write, f"[red]Исключение: {type(e).__name__}: {e}[/]")
+
+    def _resume_react(self, answer: str) -> None:
+        try:
+            task = self._pending_task or ""
+            r = self._pending_result
+            self._clear_pending()
+            r = self.react.resume(task, r, answer)
+            self._after_run(task, r)
+        except Exception as e:
+            self.call_from_thread(self._log_write, f"[red]Ошибка resume: {type(e).__name__}: {e}[/]")
+
+    def _after_run(self, task: str, r) -> None:
+        if getattr(r, "stopped_reason", "") == "need_info":
+            self._pending_task = task
+            self._pending_result = r
+            self.call_from_thread(self._enable_new_task, True)
+        else:
+            self._clear_pending()
+
+    def _clear_pending(self) -> None:
+        self._pending_task = None
+        self._pending_result = None
+        try:
+            self.call_from_thread(self._enable_new_task, False)
+        except Exception:
+            pass
+
+    def _enable_new_task(self, enabled: bool) -> None:
+        try:
+            self.query_one("#new-task", Button).disabled = not enabled
+        except Exception:
+            pass
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "new-task":
+            self._clear_pending()
+            self._write_chat("[dim]Вопрос отменён. Жду новую задачу.[/]")
+            self._set_status("готов")
 
     def on_paste(self, event: events.Paste) -> None:
         text = (event.text or "").strip()
