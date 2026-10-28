@@ -612,6 +612,25 @@ def main():
         )
         agent_result = loop.run(task["prompt"])
 
+        # ask_user: если модель спросила — отвечаем из task["answers"].
+        # Если ответов нет — не зависаем, пишем причину, критерии проверятся.
+        answers = list(task.get("answers") or [])
+        while getattr(agent_result, "stopped_reason", "") == "need_info":
+            question = (getattr(agent_result, "pending_question", "") or "").strip()
+            if not answers:
+                print(
+                    f"[eval] need_info без ответа (task={task['id']}): "
+                    f"{question[:200]}",
+                    flush=True,
+                )
+                break
+            answer = answers.pop(0)
+            print(
+                f"[eval] need_info -> resume: Q={question[:120]!r} A={answer[:120]!r}",
+                flush=True,
+            )
+            agent_result = loop.resume(task["prompt"], agent_result, answer)
+
     print(f"[eval] Проверка критериев...", flush=True)
     results = run_checks(task)
 
