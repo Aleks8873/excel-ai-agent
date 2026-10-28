@@ -978,25 +978,44 @@ class RunPythonTool(BaseTool):
             )
 
             # run_python: удалить .xlsx, созданные/перезаписанные этим запуском
-            _removed_xlsx = []
+            _removed_xlsx = []   # новые .xlsx (обход валидатора) — удаляем
+            _modified_xlsx = []  # существовавшие .xlsx, тронутые run_python — НЕ удаляем
             try:
                 for _p in self.output_dir.glob("*.xlsx"):
                     _prev = _xlsx_before.get(_p.name)
                     _cur = _p.stat().st_mtime
-                    if _prev is None or _cur > _prev:
+                    if _prev is None:
+                        # Файл создан этим запуском — обход валидатора.
                         _p.unlink()
                         _removed_xlsx.append(_p.name)
+                    elif _cur > _prev:
+                        # Файл был раньше, модель его перезаписала.
+                        # Не удаляем: готовый отчёт нельзя терять.
+                        _modified_xlsx.append(_p.name)
             except OSError:
                 pass
-            if _removed_xlsx:
+            if _removed_xlsx or _modified_xlsx:
+                parts = []
+                if _removed_xlsx:
+                    parts.append(
+                        "новые .xlsx удалены (обход валидатора): "
+                        + ", ".join(sorted(_removed_xlsx))
+                    )
+                if _modified_xlsx:
+                    parts.append(
+                        "существующие .xlsx НЕ изменены через run_python "
+                        "(файл сохранён): "
+                        + ", ".join(sorted(_modified_xlsx))
+                    )
                 return ToolResult(
                     ok=False,
                     content="",
                     error=(
                         "run_python не должен писать финальный .xlsx в output/. "
-                        "Удалено: " + ", ".join(sorted(_removed_xlsx)) + ". "
-                        "Используй Action: write_excel (data или data_from_file) — "
-                        "он валидирует формулы и пишет ArrayFormula."
+                        + "; ".join(parts) + ". "
+                        "Используй Action: write_excel (data, data_from_file "
+                        "или append=True) — он валидирует формулы и пишет "
+                        "ArrayFormula."
                     ),
                 )
 
