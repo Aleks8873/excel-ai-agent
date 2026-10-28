@@ -139,6 +139,8 @@ class ReActLoop:
         self._pending_question = ""
         self.max_ask = max_ask
         self._ask_count = 0
+        self._verify_count = 0
+        self._no_write_warned = False
         self.verbose = verbose
         self.extra_context = extra_context
         self.on_step = on_step  # колбэк: fn(event_type: str, data: dict)
@@ -425,6 +427,8 @@ class ReActLoop:
         # между прогонами, флаг/провайдер не должны «протекать».
         self._fallback_used = False
         self._ask_count = 0
+        self._verify_count = 0
+        self._no_write_warned = False
         self.provider = self._original_provider
         t_start = time.time()
 
@@ -608,7 +612,13 @@ class ReActLoop:
                 )
                 if not had_write:
                     new_files = self._new_files_in_output(t_start)
-                    if not new_files and i < self.max_steps:
+                    if (
+                        not new_files
+                        and i < self.max_steps
+                        and self._verify_count < 2
+                    ):
+                        self._verify_count += 1
+                        self._no_write_warned = True
                         self._log("[VERIFY] final_answer без пишущего Action "
                                   "и без новых файлов — прошу создать файл.")
                         messages.append(Message(role="assistant", content=raw))
@@ -630,7 +640,12 @@ class ReActLoop:
                 expected = self._collect_expected_files(result.steps, task)
                 missing = [p for p in expected if not self._file_exists(p, min_mtime=t_start)]
 
-                if missing and i < self.max_steps:
+                if (
+                    missing
+                    and i < self.max_steps
+                    and self._verify_count < 2
+                ):
+                    self._verify_count += 1
                     # Есть пропавшие файлы — не принимаем ответ, просим переделать
                     self._log(f"[VERIFY] Файлы не созданы: {missing}. Прошу переделать.")
                     messages.append(Message(role="assistant", content=raw))
@@ -658,6 +673,17 @@ class ReActLoop:
                     )
                 else:
                     result.final_answer = step.final_answer or ""
+                    # «Нет пишущего Action + нет файлов»: если мы уже
+                    # предупреждали (лимит исчерпан) и файлов в output/
+                    # так и нет — честно помечаем финал.
+                    if self._no_write_warned:
+                        new_files = self._new_files_in_output(t_start)
+                        if not new_files:
+                            result.final_answer = (
+                                "⚠️ ВНИМАНИЕ: модель не вызвала ни одного "
+                                "пишущего инструмента и файл не создан.\n\n"
+                                + result.final_answer
+                            )
 
                 result.stopped_reason = "final_answer"
                 self._log(f"[FINAL] {result.final_answer[:500]}")
