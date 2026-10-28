@@ -543,6 +543,34 @@ class ReActLoop:
             })
 
             if step.is_final:
+                # "Не врать": если не было ни одного пишущего Action
+                # и в output/ нет новых файлов — final_answer не принимаем.
+                write_actions = {"write_file", "write_excel",
+                                 "create_report", "write_vba"}
+                had_write = any(
+                    (s.is_action and s.action in write_actions)
+                    for s in result.steps
+                )
+                if not had_write:
+                    new_files = self._new_files_in_output(t_start)
+                    if not new_files and i < self.max_steps:
+                        self._log("[VERIFY] final_answer без пишущего Action "
+                                  "и без новых файлов — прошу создать файл.")
+                        messages.append(Message(role="assistant", content=raw))
+                        messages.append(Message(
+                            role="user",
+                            content=(
+                                "Ты дал Final Answer, но НЕ вызвал ни одного "
+                                "пишущего инструмента (write_file / write_excel "
+                                "/ create_report / write_vba), и в output/ нет "
+                                "новых файлов. Если задача требует создать файл "
+                                "— вызови нужный инструмент через Action. Если "
+                                "файл создавать не нужно — дай Final Answer без "
+                                "утверждений о сохранении."
+                            ),
+                        ))
+                        continue
+
                 # Автопроверка: были ли обещаны файлы, и созданы ли они
                 expected = self._collect_expected_files(result.steps, task)
                 missing = [p for p in expected if not self._file_exists(p, min_mtime=t_start)]

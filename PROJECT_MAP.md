@@ -628,4 +628,40 @@ PowerShell 5.1 — команды копировать по одной. Не б�
 
 **Сжатие `PROJECT_MAP.md`:** 634 → 460 строк (−174). Убраны дубли (P0.2.2/F/Правило 20), «Что сделано» → таблица, экономика → одна строка, P0 → 8 строк, план → актуальное. Коммиты: `82f8154`, `4d12e8d`, `b63a5b6`, `0c0d550`, `d1c3294`.
 
-**Открытое:** #9 (`empty_reason`), баг Ultra (нестабильная потеря строк), сжатие skill — см. «План на следующую сессию».
+## 🆕 Сессия 2026-10-27/28 (SpreadsheetBench, ArrayFormula, _xlfn) — HEAD `38c5027`
+
+**Сделано (закрыто):**
+- **SpreadsheetBench (5 задач)** — скачан `spreadsheetbench_verified_400.tar.gz` в `tests/evals/external/` (в `.gitignore`). Взяты 5 задач: `15380`, `33722`, `34033`, `38537`, `38703`. Фикстуры в `tests/evals/fixtures/spreadsheetbench/<id>/` (init/golden/prompt), задачи в `tests/evals/tasks/sb_<id>.json`.
+- **`golden_match`** (`run_evals.py`) — сверка с `golden.xlsx` по `answer_position` (числа `rel_tol=1e-3`, строки `strip`). Пересчёт через `formulas`, если `data_only` пуст.
+- **`ArrayFormula` для динамических** (`data.py`): `FILTER/UNIQUE/SORT/SORTBY/SEQUENCE/RANDARRAY` → `_xlfn._xlws.*` + `ArrayFormula(ref=cell)`. **Файл больше не repair-ится** в Excel 2024 (проверено: `sb_33722` 3/3, `Pivot!F6` 5/5).
+- **Валидаторы** (`data.py`): `_formula_has_if_array` (`MEDIAN/SUM/AVERAGE/MAX/MIN/COUNT` + `IF` с диапазоном → отказ, `formulas` даёт `#NUM!`), `_formula_has_forbidden` (`LET`, `AGGREGATE` → `#NAME?`/`#VALUE!`).
+- **`_xlfn.` для новых функций** (`data.py`): `XLOOKUP/XMATCH/MAXIFS/MINIFS/IFS/SWITCH/IFNA/TEXTJOIN/CONCAT/TEXTBEFORE/TEXTAFTER/TEXTSPLIT/TOROW/TOCOL/WRAPROWS/WRAPCOLS/CHOOSECOLS/CHOOSEROWS/TAKE/DROP/EXPAND/HSTACK/VSTACK/MAP/REDUCE/SCAN/BYROW/BYCOL/MAKEARRAY/LAMBDA` → `_xlfn.` (обычная строка). **Excel больше не даёт `#ИМЯ?`** (проверено `sb_34033`: значения считаются без ручного переименования).
+- **`run_python` не пишет `.xlsx`** (`data.py`): после выполнения удаляет новые/перезаписанные `output/*.xlsx`, возвращает `ok=False` («используй write_excel»). Закрывает дыру обхода валидатора.
+- **Парсер >1 Action** (`parser.py`): шаг с 2+ `Action` → `_raw`-ошибка, модель не зацикливается.
+- **Правило 26** (`loop.py`): агрегат с фильтром — через `FILTER`, не `IF`-массив.
+
+**Факты прогонов (Ultra):**
+- `sb_33722` — **3/3** (`golden_match` 5/5, файл без repair). 10 шагов.
+- `sb_34033` — **агент справился** (Excel 2024: значения 26/250/5/301/95, без ручного переименования `XLOOKUP`). `golden_match` FAIL из-за `formulas` (не тянет `XLOOKUP` с массивом) — **ограничение eval**, не агента.
+- `sb_15380` — 2/3: агент решил (формулы `INDEX/MATCH/MID`), `golden_match` FAIL — **лист `Sheet1` vs `Sheet3`** (агент создаёт новый лист). По сути — верно.
+- `sb_38537` — **открыт**. В `init.xlsx` **шапки нет** (`Unnamed` — норма, `pandas` так называет пустые). Баг: **кавычки** в формуле (`"<>\\""` вместо `"<>"""`) → Excel repair.
+- **Галлюцинация `final_answer` без `write_excel`** — повторяется (Ultra). `output/` пуст, агент говорит «файл создан».
+
+**Коммиты:** `4643edc` (SpreadsheetBench + ArrayFormula + валидаторы + парсер + run_python), `38c5027` (`_xlfn.` для новых функций).
+
+---
+
+## 🎯 План на следующую сессию
+
+### 🔴 Активное
+1. **`loop.py` — «не врать».** `final_answer` без единого `write_excel/write_file/create_report/write_vba` (и `output/` пуст) → **не принимать**, вернуть модели ошибку «ты не создал файл, вызови `Action: write_excel`». Чинит галлюцинации (`sb_34033`, `sb_38537`).
+2. **`sb_38537`** — кавычки (`"<>\\""` → `"<>"""`): где ломается (парсер/`write_excel`/модель), фикс. Шапки в `init.xlsx` нет — `Unnamed` не баг.
+3. **`sb_38703`** — последняя из 5 (unmerge + count unique). Прогон + `golden_match`.
+
+### 🟡 Контроль качества (после тестов)
+4. **`write_excel` — `data_audit`:** сравнить `in` vs `out` (строки, колонки/`Unnamed`, суммы) по `data_from_file`/`base_file` → отказ при потере.
+5. **`final_answer` — сводка:** шаги, отказы валидаторов, блокировки `run_python`, потери строк, число формул (в т.ч. `_xlfn.*`).
+6. **`win32com`** — пересчёт в Excel для `golden_match` (когда `formulas` не тянет `XLOOKUP`/`LET`). Отложено.
+
+### 🟢 Средние задачи (эталон фриланса)
+7. **`sales_dirty.xlsx`** (63 строки) — очистка + `SUMIFS` + pivot. Цель: **5/5 стабильно**. Если да — «можно брать заказы».
