@@ -127,6 +127,7 @@ class ReActLoop:
         on_step: callable = None,
         fallback_provider: BaseProvider | None = None,
         vault=None,
+        max_ask: int = 3,
     ):
         self.provider = provider
         self._original_provider = provider
@@ -136,6 +137,8 @@ class ReActLoop:
         self.tools = tools
         self.max_steps = max_steps
         self._pending_question = ""
+        self.max_ask = max_ask
+        self._ask_count = 0
         self.verbose = verbose
         self.extra_context = extra_context
         self.on_step = on_step  # колбэк: fn(event_type: str, data: dict)
@@ -290,6 +293,16 @@ class ReActLoop:
         if set(step.action_input.keys()) == {"_raw"}:
             return str(step.action_input["_raw"])
 
+        # Лимит вопросов: ask_user не бесконечный.
+        if step.action == "ask_user" and self._ask_count >= self.max_ask:
+            return (
+                f"Лимит вопросов исчерпан ({self.max_ask}). "
+                "Больше не спрашивай: прими разумное решение сам "
+                "или дай Final Answer с тем, что уже известно."
+            )
+        if step.action == "ask_user":
+            self._ask_count += 1
+
         tool = self.tools[step.action]
         try:
             result = tool.run(**step.action_input)
@@ -411,6 +424,7 @@ class ReActLoop:
         # Сброс fallback-состояния: TUI переиспользует объект react
         # между прогонами, флаг/провайдер не должны «протекать».
         self._fallback_used = False
+        self._ask_count = 0
         self.provider = self._original_provider
         t_start = time.time()
 
