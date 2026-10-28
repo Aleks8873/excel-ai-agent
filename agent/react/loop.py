@@ -102,6 +102,7 @@ Final Answer: Исправленный код сохранён в output/a_fixed
 class ReActResult:
     """Результат ReAct-цикла."""
     final_answer: str = ""
+    pending_question: str = ""
     steps: list[ReActStep] = field(default_factory=list)
     stopped_reason: str = ""  # "final_answer" | "max_steps" | "error" | "empty" | "model_broken" | "write_file_loop" | "loop_detected" | "early_exit_file_created"
     iterations: int = 0
@@ -134,6 +135,7 @@ class ReActLoop:
         self.vault = vault
         self.tools = tools
         self.max_steps = max_steps
+        self._pending_question = ""
         self.verbose = verbose
         self.extra_context = extra_context
         self.on_step = on_step  # колбэк: fn(event_type: str, data: dict)
@@ -276,6 +278,11 @@ class ReActLoop:
         except Exception as e:
             return f"Ошибка при вызове '{step.action}': {type(e).__name__}: {e}"
 
+        if getattr(result, "pending", False):
+            # Инструмент просит ввод пользователя (ask_user).
+            # None — сигнал циклу: остановиться с need_info.
+            self._pending_question = result.content
+            return None
         if result.ok:
             return result.content
         if result.error:
@@ -650,6 +657,18 @@ class ReActLoop:
 
                 self._log(f"[ACTION] {step.action} | input={step.action_input}")
                 observation = self._call_tool(step)
+                if observation is None:
+                    # ask_user: остановиться и вернуть вопрос.
+                    result.stopped_reason = "need_info"
+                    result.pending_question = self._pending_question or ""
+                    result.final_answer = result.pending_question
+                    result.elapsed_total = time.time() - t_start
+                    self._log(f"[NEED_INFO] {result.pending_question}")
+                    self._log_expense(result)
+                    self._save_session(result, task, messages)
+                    self._emit("need_info", {"question": result.pending_question})
+                    self._emit("run_end", self._run_end_data(result))
+                    return result
                 self._log(f"[OBSERVATION] {observation[:500]}")
 
                 self._emit("observation", {

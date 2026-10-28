@@ -10,6 +10,10 @@ class ToolResult:
     ok: bool
     content: str
     error: str | None = None
+    # pending=True: инструмент не завершил работу, а просит ввод пользователя
+    # (например, ask_user). ReAct-цикл должен остановиться с
+    # stopped_reason="need_info" и ждать resume(answer).
+    pending: bool = False
 
     def __str__(self) -> str:
         if self.ok:
