@@ -270,6 +270,19 @@ def main():
             console.print(f"\n[bold cyan]ReAct-агент запущен:[/] {task}\n")
             try:
                 react_result = react.run(task)
+                # ask_user: если модель спросила — читаем ответ из терминала.
+                while getattr(react_result, "stopped_reason", "") == "need_info":
+                    q = (getattr(react_result, "pending_question", "") or "").strip()
+                    console.print(f"\n[bold yellow]❓ Вопрос:[/] {q}")
+                    try:
+                        answer = input("Ответ (/cancel — отменить): ").strip()
+                    except (EOFError, KeyboardInterrupt):
+                        console.print("\n[dim]Отменено.[/]")
+                        answer = "/cancel"
+                    if not answer or answer.lower() == "/cancel":
+                        console.print("[dim]Вопрос отменён.[/]")
+                        break
+                    react_result = react.resume(task, react_result, answer)
                 console.print(f"\n[bold green]Финальный ответ:[/]")
                 console.print(react_result.final_answer)
                 cost_str = (
