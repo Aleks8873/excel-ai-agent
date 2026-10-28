@@ -98,6 +98,56 @@ def _strip_trailing_quote(s: str) -> str:
         return s[:-1]
     return s
 
+def _fix_control_chars_in_strings(raw: str) -> str:
+    """Заменяет «живые» переводы строк/табы ВНУТРИ JSON-строк на \\n/\\r/\\t.
+
+    JSON требует внутри строкового значения именно два символа «\\n»,
+    а модели (Ultra) часто пишут настоящий перенос. Из-за этого json.loads
+    падает, и Action Input уходит в {'_raw': ...}. Снаружи строк не трогаем.
+    """
+    if not raw:
+        return raw
+    out = []
+    in_str = False
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if in_str:
+            if ch == "\\" and i + 1 < n:
+                # Экранированный символ: переносим как есть (\", \\, \n уже).
+                out.append(ch)
+                out.append(raw[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+                out.append(ch)
+                i += 1
+                continue
+            if ch == "\n":
+                out.append("\\n")
+                i += 1
+                continue
+            if ch == "\r":
+                out.append("\\r")
+                i += 1
+                continue
+            if ch == "\t":
+                out.append("\\t")
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+            continue
+        # снаружи строки
+        if ch == '"':
+            in_str = True
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _parse_action_input(raw: str) -> dict:
     """Пытается распарсить Action Input как JSON.
     Обрабатывает:
@@ -110,6 +160,8 @@ def _parse_action_input(raw: str) -> dict:
     raw = raw.strip()
     if not raw:
         return {}
+    # Чиним «живые» \n/\r/\t внутри JSON-строк (Ultra так пишет code).
+    raw = _fix_control_chars_in_strings(raw)
 
     # Чистим финальный мусор от модели: закрывающие \" \n ' и лишние кавычки
     # Пример: '{"code": "...\\n"}' → '{"code": "..."}'
