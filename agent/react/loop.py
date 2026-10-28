@@ -233,6 +233,26 @@ class ReActLoop:
             if self.verbose:
                 print(f"[session] ошибка записи: {type(e).__name__}: {e}")
 
+    def resume(self, task: str, result: ReActResult, answer: str) -> ReActResult:
+        """Продолжить прогон после need_info (ask_user).
+
+        Берёт сохранённое место из result._paused, дописывает ответ
+        пользователя как Message(user) и продолжает _loop с того же шага.
+        """
+        paused = getattr(result, "_paused", None)
+        if not paused:
+            raise RuntimeError("resume(): нет сохранённого состояния (need_info не было)")
+        messages = paused["messages"]
+        messages.append(Message(role="user", content=answer))
+        result.stopped_reason = ""
+        result.pending_question = ""
+        result.final_answer = ""
+        next_i = paused["next_i"]
+        t_start = paused["t_start"]
+        last_actions = paused.get("last_actions", [])
+        result._paused = None
+        return self._loop(task, messages, result, t_start, next_i, last_actions)
+
     def _log(self, *args):
         if self.verbose:
             print(*args)
@@ -412,8 +432,22 @@ class ReActLoop:
         self._log("=" * 60)
 
         last_actions: list[str] = []
+        return self._loop(task, messages, result, t_start, 1, last_actions)
 
-        for i in range(1, self.max_steps + 1):
+    def _loop(
+        self,
+        task: str,
+        messages: list[Message],
+        result: ReActResult,
+        t_start: float,
+        i_start: int,
+        last_actions: list[str],
+    ) -> ReActResult:
+        """Тело ReAct-цикла. Возвращает result на любом выходе.
+
+        i_start > 1 — продолжение после ask_user (resume).
+        """
+        for i in range(i_start, self.max_steps + 1):
             result.iterations = i
             self._log(f"\n--- Шаг {i}/{self.max_steps} ---")
 
@@ -662,6 +696,12 @@ class ReActLoop:
                     result.stopped_reason = "need_info"
                     result.pending_question = self._pending_question or ""
                     result.final_answer = result.pending_question
+                    result._paused = {
+                        "messages": messages,
+                        "next_i": i + 1,
+                        "t_start": t_start,
+                        "last_actions": list(last_actions),
+                    }
                     result.elapsed_total = time.time() - t_start
                     self._log(f"[NEED_INFO] {result.pending_question}")
                     self._log_expense(result)
