@@ -232,8 +232,15 @@ class WriteExcelTool(BaseTool):
         from_file_sheets: dict[str, list] = {}
         if data_from_file:
             import pandas as pd
+            _root = Path.cwd().resolve()
             for sheet_name, file_path in data_from_file.items():
-                fp = Path(file_path)
+                # 11: sandbox — только внутри корня проекта.
+                fp = (Path(file_path) if Path(file_path).is_absolute() else (_root / file_path)).resolve()
+                if _root != fp and _root not in fp.parents:
+                    return ToolResult(
+                        ok=False, content="",
+                        error=f"data_from_file: путь вне корня проекта запрещён: {file_path}",
+                    )
                 if not fp.exists():
                     return ToolResult(ok=False, content="", error=f"Файл не найден: {file_path}")
                 try:
@@ -278,6 +285,23 @@ class WriteExcelTool(BaseTool):
             err = _check_too_big(sheet, data)
             if err:
                 return ToolResult(ok=False, content="", error=err)
+
+        # 70: не разрешаем один и тот же лист и в data, и в data_from_file.
+        if from_file_sheets:
+            if isinstance(data, dict):
+                _dup = [str(sh) for sh in data.keys() if str(sh) in from_file_sheets]
+            else:
+                _dup = [sheet] if (data and sheet in from_file_sheets) else []
+            if _dup:
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        "Лист(ы) " + ", ".join(repr(s) for s in _dup)
+                        + " заданы и в data, и в data_from_file. "
+                        "Для одного листа - что-то одно: либо data, "
+                        "либо data_from_file (иначе данные теряются молча)."
+                    ),
+                )
 
         # Нормализация data: list -> {sheet: list}; dict -> как есть
         if isinstance(data, dict):
@@ -698,7 +722,11 @@ class WriteExcelTool(BaseTool):
                 if not isinstance(formula, str) or not formula.startswith("="):
                     wb.close()
                     return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
-                ws[cell_ref] = formula
+                if self._is_dynamic_array(formula):
+                    _norm = self._normalize_xlws(formula)
+                    ws[cell_ref] = ArrayFormula(cell_ref, _norm)
+                    continue
+                ws[cell_ref] = self._normalize_xlfn(formula)
             wb.save(target)
             wb.close()
         except Exception as e:
@@ -959,9 +987,11 @@ class RunPythonTool(BaseTool):
 
         # run_python: снимок output/*.xlsx до выполнения
         _xlsx_before = {}
+        _xl_globs = ("*.xlsx", "*.xlsm", "*.xlsb")
         try:
-            for _p in self.output_dir.glob("*.xlsx"):
-                _xlsx_before[_p.name] = _p.stat().st_mtime
+            for _g in _xl_globs:
+                for _p in self.output_dir.glob(_g):
+                    _xlsx_before[_p.name] = _p.stat().st_mtime
         except OSError:
             pass
 
@@ -981,29 +1011,30 @@ class RunPythonTool(BaseTool):
             _removed_xlsx = []   # новые .xlsx (обход валидатора) — удаляем
             _modified_xlsx = []  # существовавшие .xlsx, тронутые run_python — НЕ удаляем
             try:
-                for _p in self.output_dir.glob("*.xlsx"):
-                    _prev = _xlsx_before.get(_p.name)
-                    _cur = _p.stat().st_mtime
-                    if _prev is None:
-                        # Файл создан этим запуском — обход валидатора.
-                        _p.unlink()
-                        _removed_xlsx.append(_p.name)
-                    elif _cur > _prev:
-                        # Файл был раньше, модель его перезаписала.
-                        # Не удаляем: готовый отчёт нельзя терять.
-                        _modified_xlsx.append(_p.name)
+                for _g in _xl_globs:
+                    for _p in self.output_dir.glob(_g):
+                        _prev = _xlsx_before.get(_p.name)
+                        _cur = _p.stat().st_mtime
+                        if _prev is None:
+                            # Файл создан этим запуском — обход валидатора.
+                            _p.unlink()
+                            _removed_xlsx.append(_p.name)
+                        elif _cur > _prev:
+                            # Файл был раньше, модель его перезаписала.
+                            # Не удаляем: готовый отчёт нельзя терять.
+                            _modified_xlsx.append(_p.name)
             except OSError:
                 pass
             if _removed_xlsx or _modified_xlsx:
                 parts = []
                 if _removed_xlsx:
                     parts.append(
-                        "новые .xlsx удалены (обход валидатора): "
+                        "новые .xlsx/.xlsm/.xlsb удалены (обход валидатора): "
                         + ", ".join(sorted(_removed_xlsx))
                     )
                 if _modified_xlsx:
                     parts.append(
-                        "существующие .xlsx НЕ изменены через run_python "
+                        "существующие .xlsx/.xlsm/.xlsb НЕ изменены через run_python "
                         "(файл сохранён): "
                         + ", ".join(sorted(_modified_xlsx))
                     )
@@ -1011,7 +1042,7 @@ class RunPythonTool(BaseTool):
                     ok=False,
                     content="",
                     error=(
-                        "run_python не должен писать финальный .xlsx в output/. "
+                        "run_python не должен писать финальный .xlsx/.xlsm/.xlsb в output/. "
                         + "; ".join(parts) + ". "
                         "Используй Action: write_excel (data, data_from_file "
                         "или append=True) — он валидирует формулы и пишет "

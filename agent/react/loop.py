@@ -413,8 +413,13 @@ class ReActLoop:
         if not output_dir.is_dir():
             return []
         result = []
+        # 1/55: результатом считаем только книги Excel.
+        # Промежуточные script.py / clean.csv (правило 22) — не результат.
+        _book_ext = (".xlsx", ".xlsm", ".xlsb")
         for p in output_dir.iterdir():
             if not p.is_file():
+                continue
+            if p.suffix.lower() not in _book_ext:
                 continue
             try:
                 if p.stat().st_mtime > t_start:
