@@ -107,6 +107,7 @@ def _fix_control_chars_in_strings(raw: str) -> str:
     """
     if not raw:
         return raw
+    _quote_balance_odd = (raw.count('"') % 2) == 1
     out = []
     in_str = False
     i = 0
@@ -145,6 +146,9 @@ def _fix_control_chars_in_strings(raw: str) -> str:
             in_str = True
         out.append(ch)
         i += 1
+    if _quote_balance_odd and in_str:
+        # 7: хвост после незакрытой кавычки не трогаем.
+        return raw
     return "".join(out)
 
 
@@ -336,8 +340,13 @@ def parse_react(text: str) -> ReActStep:
     if not text or not text.strip():
         return step
 
-    # Защита: больше одного Action в одном шаге (модель путается, loop зацикливается)
-    _actions = RE_ACTION.findall(text)
+    # Защита: больше одного Action в одном шаге (модель путается, loop зацикливается).
+    # 9: Action: считаем только в начале строки (^\s*Action\s*:).
+    # Иначе 'Action:' внутри Action Input (JSON-строка, VBA-комментарий)
+    # даёт ложное «больше одного Action».
+    _actions = re.findall(
+        r"(?im)^[ \t]*Action[ \t]*:[ \t]*([a-zA-Z_][a-zA-Z0-9_]*)", text
+    )
     if len(_actions) > 1:
         # thought сохраняем, если он есть (не считаем шаг "пустым")
         m_thought = re.search(r"Thought:\s*(.+?)(?=\n\s*(?:Action|Final Answer|Observation):|\Z)", text, re.DOTALL | re.IGNORECASE)
