@@ -91,7 +91,12 @@ def normalize_df(df, empty=False):
         return df
     clean = bp.clean(df.copy(), empty=empty)
     if len(clean.columns) == len(orig_cols):
-        clean.columns = orig_cols
+        # Имена колонок: убираем пробелы по краям (pd.read_excel часто
+        # возвращает 'Категория ' с хвостовым пробелом — модель падает
+        # на df['Категория'] -> KeyError -> битый JSON -> _raw-петля).
+        clean.columns = [
+            c.strip() if isinstance(c, str) else c for c in orig_cols
+        ]
     else:
         raise RuntimeError(
             f"bizpack изменил число/порядок колонок: было {len(orig_cols)}, стало {len(clean.columns)}"
