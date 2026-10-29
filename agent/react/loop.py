@@ -141,7 +141,8 @@ class ReActLoop:
         self._pending_question = ""
         self.max_ask = max_ask
         self._ask_count = 0
-        self._verify_count = 0
+        self._verify_no_write = 0
+        self._verify_missing = 0
         self._no_write_warned = False
         self.verbose = verbose
         self.extra_context = extra_context
@@ -434,7 +435,8 @@ class ReActLoop:
         # между прогонами, флаг/провайдер не должны «протекать».
         self._fallback_used = False
         self._ask_count = 0
-        self._verify_count = 0
+        self._verify_no_write = 0
+        self._verify_missing = 0
         self._no_write_warned = False
         self.provider = self._original_provider
         t_start = time.time()
@@ -622,9 +624,9 @@ class ReActLoop:
                     if (
                         not new_files
                         and i < self.max_steps
-                        and self._verify_count < 2
+                        and self._verify_no_write < 2
                     ):
-                        self._verify_count += 1
+                        self._verify_no_write += 1
                         self._no_write_warned = True
                         self._log("[VERIFY] final_answer без пишущего Action "
                                   "и без новых файлов — прошу создать файл.")
@@ -650,9 +652,9 @@ class ReActLoop:
                 if (
                     missing
                     and i < self.max_steps
-                    and self._verify_count < 2
+                    and self._verify_missing < 2
                 ):
-                    self._verify_count += 1
+                    self._verify_missing += 1
                     # Есть пропавшие файлы — не принимаем ответ, просим переделать
                     self._log(f"[VERIFY] Файлы не созданы: {missing}. Прошу переделать.")
                     messages.append(Message(role="assistant", content=raw))
