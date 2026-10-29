@@ -279,7 +279,10 @@ class AgentApp(App):
         self._pending_task = None
         self._pending_result = None
         try:
-            self.call_from_thread(self._enable_new_task, False)
+            if threading.get_ident() == self._thread_id:
+                self._enable_new_task(False)
+            else:
+                self.call_from_thread(self._enable_new_task, False)
         except Exception:
             pass
 
