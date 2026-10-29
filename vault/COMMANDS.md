@@ -1,6 +1,6 @@
 # COMMANDS — быстрый доступ
 
-Обновлено: 2026-10-25. HEAD: d80db37 (ноут = стационар).
+Обновлено: 2026-10-30. HEAD: 52a248c (ноут = стационар).
 Ноут: D:\Агент. Стационар: C:\Агент.
 
 ---
@@ -59,11 +59,8 @@
 
   cd D:\Агент
 
-  # Super (active, стабильнее) — Excel, данные, отчёты, формулы
-  D:\Агент\.venv\Scripts\python.exe -m agent.tui --cloud-nemotron-super
-
-  # Ultra (status: risk, free; fallback -> super)
-  D:\Агент\.venv\Scripts\python.exe -m agent.tui --cloud-nemotron-ultra
+  # Ultra (рабочая, все боевые прогоны на ней; Super серверно 404)
+  D:\Агент\.venv\Scripts\python.exe -m agent.tui --apply --cloud-nemotron-ultra
 
   # DeepSeek (active)
   D:\Агент\.venv\Scripts\python.exe -m agent.tui --cloud-deepseek
@@ -75,9 +72,9 @@
   D:\Агент\.venv\Scripts\python.exe -m agent.tui
 
   # С задачей сразу (без ввода в панели)
-  D:\Агент\.venv\Scripts\python.exe -m agent.tui --cloud-nemotron-super "Очисти файл, проанализируй и сделай сводную"
+  D:\Агент\.venv\Scripts\python.exe -m agent.tui --apply --cloud-nemotron-ultra "Очисти файл, проанализируй и сделай сводную"
 
-ВАЖНО: без --cloud-* TUI уходит в Ollama (127.0.0.1:11434). Если Ollama не отвечает — HTTP 404 на /api/chat. Для Excel-задач — --cloud-nemotron-super (active), не --cloud-nemotron-ultra (risk).
+ВАЖНО: без --cloud-* TUI уходит в ultra (дефолт, main.py:229 / tui/__main__.py:91), НЕ в Ollama. Для записи в output/ нужен --apply. Super — серверно 404 (не использовать).
 
 Выход: Ctrl+Q.
 
@@ -85,8 +82,8 @@
 
 ## Флаги моделей (по config/models.yaml, 2026-10-25)
 
-  --cloud-nemotron-super   super     active
-  --cloud-nemotron-ultra   ultra     risk  (fallback: super)
+  --cloud-nemotron-super   super     404 (серверно сломан, не использовать)
+  --cloud-nemotron-ultra   ultra     рабочая (основная)
   --cloud-north            north             (fallback: super)
   --cloud-lightning        lightning         (fallback: super, не для боевых)
   --cloud-good             good              (fallback: super)
@@ -106,19 +103,19 @@
   D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py
 
 Внутри:
-  /agent --cloud-nemotron-super <задача>    # Super (active) — для Excel
-  /agent --cloud-nemotron-ultra <задача>    # Ultra (risk, fallback super)
+  /agent --apply --cloud-nemotron-ultra <задача>   # Ultra (рабочая) — для Excel
+  # /agent --cloud-nemotron-super — Super серверно 404, не использовать
   /agent --cloud-deepseek <задача>          # DeepSeek (active)
   /agent <задача>                           # локально (Ollama)
   /cost                                     # расходы
   /exit
 
 Одна задача без интерактива (stdin):
-  " /agent --cloud-nemotron-super <задача>`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py
+  " /agent --apply --cloud-nemotron-ultra <задача>`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py
 
 Лог в файл (verbose=True, Observation в stdout):
   $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"
-  " /agent --cloud-nemotron-super <задача>`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py 2>&1 | Out-File -FilePath D:\Агент\_run.log -Encoding UTF8
+  " /agent --apply --cloud-nemotron-ultra <задача>`n/exit" | D:\Агент\.venv\Scripts\python.exe D:\Агент\main.py 2>&1 | Out-File -FilePath D:\Агент\_run.log -Encoding UTF8
   Remove-Item Env:PYTHONIOENCODING, Env:PYTHONUTF8
 
 ---
@@ -161,7 +158,7 @@
 
   cd D:\Агент
   $env:PYTHONIOENCODING="utf-8"; $env:PYTHONUTF8="1"
-  D:\Агент\.venv\Scripts\python.exe D:\Агент\tests\evals\run_evals.py --task <task> --model <model>
+  D:\Агент\.venv\Scripts\python.exe -m scripts.run_evals --model ultra --task <id>
   Remove-Item Env:PYTHONIOENCODING, Env:PYTHONUTF8
 
 Список задач:
@@ -200,4 +197,4 @@
 - Set-Content -Encoding UTF8 в PS 5.1 даёт BOM -> перекодировать через python (utf-8-sig -> utf-8, newline="\n").
 - run_python: пути в raw-строках (r"c:\Агент\..."), не \\\\.
 - create_report / write_excel / write_vba: путь обязательно output/.
-- TUI без --cloud-* уходит в Ollama (404, если Ollama не отвечает). Для Excel — --cloud-nemotron-super (active), не --cloud-nemotron-ultra (risk).
+- TUI без --cloud-* уходит в ultra (не Ollama). Для записи — --apply. Super — 404, не использовать.
