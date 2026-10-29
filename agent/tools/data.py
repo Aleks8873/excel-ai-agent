@@ -245,11 +245,32 @@ class WriteExcelTool(BaseTool):
                     return ToolResult(ok=False, content="", error=f"Файл не найден: {file_path}")
                 try:
                     if fp.suffix.lower() == ".csv":
-                        df = pd.read_csv(fp)
+                        # 66: cp1251 и разделитель ';' (частый случай в РФ).
+                        _enc = "utf-8"
+                        try:
+                            _head = fp.read_text(encoding="utf-8")[:4096]
+                        except UnicodeDecodeError:
+                            _enc = "cp1251"
+                            _head = fp.read_text(encoding="cp1251")[:4096]
+                        _sep = ";" if _head.count(";") > _head.count(",") else ","
+                        df = pd.read_csv(fp, encoding=_enc, sep=_sep)
                     elif fp.suffix.lower() in (".xlsx", ".xls", ".xlsm"):
                         df = pd.read_excel(fp)
                     else:
                         return ToolResult(ok=False, content="", error=f"Неподдерживаемый формат: {fp.suffix}")
+                    # 67: пустые строки убрать, NaN в ячейках -> "" (а не "nan" в листе).
+                    df = df.dropna(how="all")
+                    df = df.fillna("")
+                    # 67b: строки из одних пробелов — тоже мусор. Обрезаем
+                    # пробелы в строковых ячейках и выкидываем полностью пустые.
+                    df = df.apply(
+                        lambda col: col.map(lambda v: v.strip() if isinstance(v, str) else v)
+                    )
+                    df = df[
+                        ~df.apply(
+                            lambda row: all((v == "" or v is None) for v in row), axis=1
+                        )
+                    ]
                     rows = [df.columns.tolist()] + df.values.tolist()
                     from_file_sheets[str(sheet_name)] = rows
                 except Exception as e:
@@ -639,6 +660,9 @@ class WriteExcelTool(BaseTool):
             if re.search(r"(?<![_\w.])" + fn + r"(?=\s*\()", formula):
                 return True
             if ("_xlfn._xlws." + fn) in formula:
+                return True
+            # 38: уже нормализованный _xlfn.FILTER (без _xlws.) — тоже динамика.
+            if ("_xlfn." + fn) in formula:
                 return True
         return False
 
