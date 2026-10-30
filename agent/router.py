@@ -103,14 +103,8 @@ class Router:
         Для локала — system + последние 6 сообщений."""
         if choice == "cloud":
             system_msgs = [m for m in messages if m.role == "system"]
-            last_user = next(
-                (m for m in reversed(messages) if m.role == "user"),
-                None,
-            )
-            payload = system_msgs[:]
-            if last_user is not None:
-                payload.append(last_user)
-            return payload
+            non_system = [m for m in messages if m.role != "system"]
+            return system_msgs + non_system[-6:]
 
         # Локально: system + последние N не-system сообщений
         system_msgs = [m for m in messages if m.role == "system"]
