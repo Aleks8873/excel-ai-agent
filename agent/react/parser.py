@@ -27,6 +27,11 @@ class ReActStep:
     action_input: dict = field(default_factory=dict)
     final_answer: str | None = None
     raw: str = ""
+    observation: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    cost: float = 0.0
+    elapsed: float = 0.0
 
     @property
     def is_final(self) -> bool:

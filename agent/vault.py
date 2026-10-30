@@ -4,6 +4,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Iterable
 
+import json
 import frontmatter
 
 
@@ -22,10 +23,11 @@ class ObsidianVault:
         self.root = Path(root)
         self.memory_dir = self.root / "memory"
         self.sessions_dir = self.memory_dir / "sessions"
+        self.traces_dir = self.memory_dir / "traces"
         self.skills_dir = self.root / "skills"
 
         # Создаём все нужные папки при инициализации
-        for d in (self.memory_dir, self.sessions_dir, self.skills_dir):
+        for d in (self.memory_dir, self.sessions_dir, self.traces_dir, self.skills_dir):
             d.mkdir(parents=True, exist_ok=True)
 
     # ---------- Сохранение сессии ----------
@@ -71,6 +73,17 @@ class ObsidianVault:
         with path.open("w", encoding="utf-8") as f:
             f.write(frontmatter.dumps(post))
 
+        return path
+
+    # ---------- Трейс шагов (JSON) ----------
+
+    def save_trace(self, name: str, data: dict) -> Path:
+        """Пишет JSON-трейс шагов в vault/memory/traces/<name>.json."""
+        path = self.traces_dir / f"{name}.json"
+        path.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2, default=str),
+            encoding="utf-8",
+        )
         return path
 
     # ---------- Чтение памяти ----------

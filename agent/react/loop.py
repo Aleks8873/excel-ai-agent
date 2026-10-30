@@ -236,7 +236,25 @@ class ReActLoop:
                 "task": (task[:200] + "...") if len(task) > 200 else task,
                 "final_answer": result.final_answer or "",
             }
-            self.vault.save_session(history, metadata)
+            _md_path = self.vault.save_session(history, metadata)
+            _trace = {
+                "metadata": metadata,
+                "steps": [
+                    {
+                        "thought": s.thought,
+                        "action": s.action,
+                        "action_input": s.action_input,
+                        "final_answer": s.final_answer,
+                        "observation": s.observation,
+                        "elapsed": s.elapsed,
+                        "tokens_in": s.tokens_in,
+                        "tokens_out": s.tokens_out,
+                        "cost": s.cost,
+                    }
+                    for s in result.steps
+                ],
+            }
+            self.vault.save_trace(_md_path.stem, _trace)
         except Exception as e:
             if self.verbose:
                 print(f"[session] ошибка записи: {type(e).__name__}: {e}")
@@ -546,6 +564,9 @@ class ReActLoop:
             self._log(raw[:1000] + ("..." if len(raw) > 1000 else ""))
 
             step = parse_react(raw)
+            step.tokens_in = response.input_tokens
+            step.tokens_out = response.output_tokens
+            step.cost = response.cost_usd
             result.steps.append(step)
 
             # Защита от пустого ответа модели (Nemotron/Ultra срывается)
@@ -739,7 +760,10 @@ class ReActLoop:
                 last_actions.append(action_key)
 
                 self._log(f"[ACTION] {step.action} | input={step.action_input}")
+                _t_tool = time.time()
                 observation = self._call_tool(step)
+                step.elapsed = time.time() - _t_tool
+                step.observation = observation or ""
                 if observation is None:
                     # ask_user: остановиться и вернуть вопрос.
                     result.stopped_reason = "need_info"
