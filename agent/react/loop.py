@@ -340,6 +340,8 @@ class ReActLoop:
             self._pending_question = result.content
             return None
         if result.ok:
+            if step.action == "read_file" and result.content:
+                return "<data>" + chr(10) + result.content + chr(10) + "</data>"
             return result.content
         if result.error:
             return f"Ошибка инструмента: {result.error}\n\n{result.content}"
