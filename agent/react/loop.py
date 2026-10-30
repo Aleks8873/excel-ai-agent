@@ -314,7 +314,14 @@ class ReActLoop:
         # парсер вернул {"_raw": "<сообщение>"}. Не вызываем инструмент
         # (получим TypeError), а возвращаем это сообщение модели.
         if set(step.action_input.keys()) == {"_raw"}:
-            return str(step.action_input["_raw"])
+            _raw_msg = str(step.action_input["_raw"])
+            if _raw_msg.lstrip().startswith("{"):
+                return (
+                    "Ошибка парсера: Action Input не распарсен как JSON "
+                    "(слишком большой или битый). Упрости: для больших "
+                    "данных используй data_from_file, не передавай data целиком."
+                )
+            return _raw_msg
 
         # Лимит вопросов: ask_user не бесконечный.
         if step.action == "ask_user" and self._ask_count >= self.max_ask:
