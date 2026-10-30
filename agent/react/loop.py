@@ -144,6 +144,7 @@ class ReActLoop:
         self._verify_no_write = 0
         self._verify_missing = 0
         self._no_write_warned = False
+        self._history: list[Message] = []
         self.verbose = verbose
         self.extra_context = extra_context
         self.on_step = on_step  # колбэк: fn(event_type: str, data: dict)
@@ -478,6 +479,7 @@ class ReActLoop:
         })
         messages: list[Message] = [
             Message(role="system", content=self._build_system_prompt()),
+            *self._history[-6:],
             Message(role="user", content=task),
         ]
 
@@ -486,7 +488,23 @@ class ReActLoop:
         self._log("=" * 60)
 
         last_actions: list[str] = []
-        return self._loop(task, messages, result, t_start, 1, last_actions)
+        result = self._loop(task, messages, result, t_start, 1, last_actions)
+        self._save_history(task, result)
+        return result
+
+    def _save_history(self, task: str, result: "ReActResult") -> None:
+        """Копит историю диалога для следующих задач (TUI).
+
+        Храним пары user/assistant, последние 6 пар (12 сообщений).
+        """
+        if not result.final_answer:
+            return
+        self._history.append(Message(role="user", content=task))
+        self._history.append(
+            Message(role="assistant", content=result.final_answer)
+        )
+        if len(self._history) > 12:
+            self._history = self._history[-12:]
 
     def _loop(
         self,
