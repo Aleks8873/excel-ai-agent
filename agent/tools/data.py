@@ -302,6 +302,18 @@ class WriteExcelTool(BaseTool):
                 )
             return None
 
+        # data должна быть list of lists, dict (лист -> строки) или None.
+        # Строка (JSON-текст) — частая ошибка модели: list(str) разложит её по символам.
+        if data is not None and not isinstance(data, (list, tuple, dict)):
+            return ToolResult(
+                ok=False, content="",
+                error=(
+                    f"data должна быть list of lists или dict (лист -> строки), "
+                    f"получено {type(data).__name__}. Если данные большие — "
+                    f"сохрани их в CSV через run_python и передай через data_from_file."
+                ),
+            )
+
         if isinstance(data, dict):
             for sh, rows in data.items():
                 err = _check_too_big(sh, rows)
