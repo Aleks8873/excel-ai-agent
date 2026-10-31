@@ -319,8 +319,9 @@ class ReActLoop:
             if _raw_msg.lstrip().startswith("{"):
                 return (
                     "Ошибка парсера: Action Input не распарсен как JSON "
-                    "(слишком большой или битый). Упрости: для больших "
-                    "данных используй data_from_file, не передавай data целиком."
+                    "(слишком большой или битый). НЕ пиши весь код/данные "
+                    "в одном Action Input. Разбей на 2-3 вызова: run_python "
+                    "по 15-20 строк, данные — через data_from_file."
                 )
             return _raw_msg
 
