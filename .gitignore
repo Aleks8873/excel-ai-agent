@@ -1,9 +1,9 @@
-# Секреты
+﻿# ╨б╨╡╨║╤А╨╡╤В╤Л
 .env
 *.env
 !.env.example
 
-# Виртуальное окружение
+# ╨Т╨╕╤А╤В╤Г╨░╨╗╤М╨╜╨╛╨╡ ╨╛╨║╤А╤Г╨╢╨╡╨╜╨╕╨╡
 .venv/
 venv/
 env/
@@ -24,7 +24,7 @@ dist/
 *.swp
 *.swo
 
-# Логи и временное
+# ╨Ы╨╛╨│╨╕ ╨╕ ╨▓╤А╨╡╨╝╨╡╨╜╨╜╨╛╨╡
 *.log
 .pytest_cache/
 .mypy_cache/
@@ -35,22 +35,22 @@ snapshot/
 .DS_Store
 Thumbs.db
 
-# Vault — данные пользователя, не коммитим
+# Vault тАФ ╨┤╨░╨╜╨╜╤Л╨╡ ╨┐╨╛╨╗╤М╨╖╨╛╨▓╨░╤В╨╡╨╗╤П, ╨╜╨╡ ╨║╨╛╨╝╨╝╨╕╤В╨╕╨╝
 vault/memory/
 vault/.obsidian/
-# Output (тестовые файлы)
+# Output (╤В╨╡╤Б╤В╨╛╨▓╤Л╨╡ ╤Д╨░╨╣╨╗╤Л)
 output/
 
-# Боевые макросы
+# ╨С╨╛╨╡╨▓╤Л╨╡ ╨╝╨░╨║╤А╨╛╤Б╤Л
 task*.bas
 
-# Диагностика
+# ╨Ф╨╕╨░╨│╨╜╨╛╤Б╤В╨╕╨║╨░
 check_*.py
 list_models.py
 test_regex.py
 test_react_debug.py
 
-# Временные Excel/CSV для тестов
+# ╨Т╤А╨╡╨╝╨╡╨╜╨╜╤Л╨╡ Excel/CSV ╨┤╨╗╤П ╤В╨╡╤Б╤В╨╛╨▓
 test_*.xlsx
 test_*.xlsm
 test_*.xls
@@ -59,19 +59,20 @@ _gen_dirty.py
 sales_*.xlsx
 managers.csv
 
-# Отчёты тестов
+# ╨Ю╤В╤З╤С╤В╤Л ╤В╨╡╤Б╤В╨╛╨▓
 report_*.xlsx
 out_test.xlsx
-# Временные тестовые скрипты
+# ╨Т╤А╨╡╨╝╨╡╨╜╨╜╤Л╨╡ ╤В╨╡╤Б╤В╨╛╨▓╤Л╨╡ ╤Б╨║╤А╨╕╨┐╤В╤Л
 _test_*.py
 
-# Карты
+# ╨Ъ╨░╤А╤В╤Л
 PROJECT_MAP_OLD.md
 
-# Результаты eval (артефакты прогонов)
+# ╨а╨╡╨╖╤Г╨╗╤М╤В╨░╤В╤Л eval (╨░╤А╤В╨╡╤Д╨░╨║╤В╤Л ╨┐╤А╨╛╨│╨╛╨╜╨╛╨▓)
 tests/evals/results/
 
 dirty_cafe_sales.csv
 
-# ������� �������� (SpreadsheetBench, WTM � �.�.)
+# ┬эх°эшх фрЄрёхЄ√ (SpreadsheetBench, WTM ш Є.я.)
 tests/evals/external/
+*.bundle
