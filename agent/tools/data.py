@@ -43,6 +43,11 @@ def _formula_has_sumifs_literals(formula: str) -> tuple[bool, str]:
     Возвращает (has_literal, detail), где detail — короткое описание
     первой найденной проблемы (для сообщения модели).
     """
+    # 2026-11-01: проверка ОТКЛЮЧЕНА (эксперимент). Литералы-константы
+    # ("да", ">0", "Иванов") разрешены: в сводных без протягивания они
+    # безопасны и логичнее ссылки на ячейку. Вернуть — раскомментировать
+    # блок ниже и убрать ранний return.
+    return False, ""
     if not isinstance(formula, str):
         return False, ""
     text = formula
@@ -506,7 +511,16 @@ class WriteExcelTool(BaseTool):
         # Формат: {"sheet": "...", "columns": {"B": {"row_start": 2, "row_end": 3004, "template": "=VLOOKUP($A{row},...)"}}}
         # Разворачиваем в плоский {ячейка: формула} и сливаем с formulas.
         if formula_template:
-            _tpl_sheet = formula_template.get("sheet") or sheet
+            _tpl_sheet = formula_template.get("sheet")
+            if not _tpl_sheet:
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        "formula_template без 'sheet': укажи лист, куда писать формулы, "
+                        "например {\"sheet\": \"Сводная_Склады\", \"columns\": {...}}. "
+                        "Иначе формулы уйдут на Sheet1 и потеряются."
+                    ),
+                )
             _tpl_cols = formula_template.get("columns") or {}
             if not isinstance(_tpl_cols, dict):
                 return ToolResult(

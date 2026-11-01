@@ -442,7 +442,15 @@ def parse_react(text: str) -> ReActStep:
                         if isinstance(_parsed, dict) and isinstance(_parsed.get("code"), str):
                             _code = _parsed["code"]
                     except Exception:
-                        _code = None
+                        # Начинается с "{", но JSON битый. НЕ брать весь JSON
+                        # как код (в Python попадёт {"code": ...} -> SyntaxError).
+                        # Возвращаем понятную ошибку, модель переделает.
+                        step.action_input = {"_raw": (
+                            "Action Input для run_python начинается с '{', но это битый JSON. "
+                            "Напиши код БЕЗ JSON-обёртки: Action Input: <python-код как есть>. "
+                            "Кавычки и переносы строк экранировать не нужно."
+                        )}
+                        return step
                 if _code is None:
                     m_code = re.search(
                         r"Action Input:\s*(.+?)(?=\n\s*(?:Observation|Final Answer):|\Z)",
