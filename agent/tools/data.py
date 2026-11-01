@@ -718,6 +718,118 @@ class WriteExcelTool(BaseTool):
 
 
     @classmethod
+    def _formula_has_array_criteria(cls, formula: str) -> tuple[bool, str]:
+        """True, если в COUNTIFS/SUMIFS/AVERAGEIFS критерий — диапазон, а не ячейка.
+
+        COUNTIFS/SUMIFS/AVERAGEIFS принимают критерий ТОЛЬКО как скаляр
+        (A2, $B$1). Диапазон (A:A, A2:A100) — синтаксически невалиден,
+        Excel при открытии удаляет такую формулу ("восстанавливает" файл).
+        """
+        if not isinstance(formula, str):
+            return False, ""
+        func_re = _re.compile(r"\b(SUMIFS|COUNTIFS|AVERAGEIFS)\s*\(", _re.IGNORECASE)
+        # аргумент-критерий: A:A, $A$1:$A$100, Лист!A:A, 'Лист 1'!A:A
+        range_re = _re.compile(
+            r"(?:'[^']+'|[A-Za-zА-Яа-я_][\w.]*)!\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*"
+            r"|\$?[A-Z]{1,3}\$?\d*:\$?[A-Z]{1,3}\$?\d*"
+        )
+        for m in func_re.finditer(formula):
+            # найти содержимое функции до сбалансированной скобки
+            start = m.end()
+            depth = 1
+            i = start
+            while i < len(formula) and depth > 0:
+                ch = formula[i]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                i += 1
+            inner = formula[start:i-1]
+            # разбить по запятым верхнего уровня
+            args = []
+            depth = 0
+            cur = []
+            for ch in inner:
+                if ch == "(":
+                    depth += 1
+                    cur.append(ch)
+                elif ch == ")":
+                    depth -= 1
+                    cur.append(ch)
+                elif ch == "," and depth == 0:
+                    args.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                args.append("".join(cur).strip())
+            # COUNTIFS(crit_range1, crit1, crit_range2, crit2, ...) — критерии на 1,3,5...
+            # SUMIFS(sum_range, crit_range1, crit1, ...) — критерии на 2,4,6...
+            # AVERAGEIFS как SUMIFS.
+            fn_upper = m.group(1).upper()
+            start = 1 if fn_upper == "COUNTIFS" else 2
+            for idx in range(start, len(args), 2):
+                crit = args[idx]
+                # пропускаем литералы и операторы ("да", ">0", "<>")
+                if crit.startswith('"'):
+                    continue
+                if range_re.fullmatch(crit):
+                    return True, m.group(1).upper()
+        return False, ""
+
+    @classmethod
+    def _formula_has_cross_sheet_sumifs(cls, formula: str) -> tuple[bool, str]:
+        """True, если в SUMIFS/COUNTIFS/AVERAGEIFS sum_range и criteria_range на разных листах.
+
+        SUMIFS не соединяет два листа по ключу. Data_Stock!C:C и Data_Products!C:C —
+        разные листы, результат #VALUE!/мусор. Нужен merge в run_python (правило 21a).
+        """
+        if not isinstance(formula, str):
+            return False, ""
+        func_re = _re.compile(r"\b(SUMIFS|COUNTIFS|AVERAGEIFS)\s*\(", _re.IGNORECASE)
+        sheet_re = _re.compile(r"(?:'([^']+)'|([A-Za-zА-Яа-я_][\w.]*))!")
+        for m in func_re.finditer(formula):
+            start = m.end()
+            depth = 1
+            i = start
+            while i < len(formula) and depth > 0:
+                ch = formula[i]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                i += 1
+            inner = formula[start:i-1]
+            args = []
+            depth = 0
+            cur = []
+            for ch in inner:
+                if ch == "(":
+                    depth += 1
+                    cur.append(ch)
+                elif ch == ")":
+                    depth -= 1
+                    cur.append(ch)
+                elif ch == "," and depth == 0:
+                    args.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if cur:
+                args.append("".join(cur).strip())
+            if len(args) < 3:
+                continue
+            sheets = set()
+            for a in args:
+                sm = sheet_re.match(a)
+                if sm:
+                    sheets.add((sm.group(1) or sm.group(2) or "").strip().lower())
+            if len(sheets) > 1:
+                return True, m.group(1).upper()
+        return False, ""
+
+    @classmethod
     def _normalize_xlws(cls, formula: str) -> str:
         """Добавляет префикс _xlfn._xlws. перед динамическими функциями, если его нет."""
         for fn in cls._XLWS_FUNCS:
@@ -776,6 +888,26 @@ class WriteExcelTool(BaseTool):
                         f"формула {agg}(IF(...)) с диапазоном в условии не "
                         f"пересчитывается библиотекой formulas (ячейка {cell_ref}). "
                         f"Используй {agg}(FILTER(диапазон, условие)) или AGGREGATE/SUMPRODUCT."
+                    )
+                has_arr_crit, fn_arr = self._formula_has_array_criteria(formula)
+                if has_arr_crit:
+                    wb.close()
+                    return (
+                        f"формула {fn_arr} с диапазоном-критерием (ячейка {cell_ref}). "
+                        f"Критерий {fn_arr} должен быть ОДНОЙ ячейкой (A2, $B$1), не диапазоном "
+                        f"(A:A, A2:A100). Excel удаляет такие формулы при открытии "
+                        f"(\"восстанавливает\" файл). Замени диапазон на ячейку-заголовок "
+                        f"pivot или на ссылку ($A2)."
+                    )
+                has_cross, fn_cross = self._formula_has_cross_sheet_sumifs(formula)
+                if has_cross:
+                    wb.close()
+                    return (
+                        f"формула {fn_cross} ссылается на РАЗНЫЕ листы в sum_range и "
+                        f"criteria_range (ячейка {cell_ref}). {fn_cross} не соединяет листы "
+                        f"по ключу — Excel даст #VALUE!. Сначала сделай merge в run_python "
+                        f"(Data_Stock.merge(Data_Products[[\'Код\',\'Группа\']], on=\'Код\')) "
+                        f"и сохрани в CSV уже с нужной колонкой, потом пиши формулы."
                     )
                 if self._is_dynamic_array(formula):
                     normalized = self._normalize_xlws(formula)
