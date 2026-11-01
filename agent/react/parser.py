@@ -430,7 +430,19 @@ def parse_react(text: str) -> ReActStep:
         step.action = m.group(1).strip()
         m_in = RE_ACTION_INPUT.search(text)
         if m_in:
-            step.action_input = _parse_action_input(m_in.group(1))
+            raw_in = m_in.group(1)
+            # run_python: код можно писать простым текстом (не JSON).
+            # Берём всё до следующего Observation/Final Answer в начале строки,
+            # НЕ обрезая по "Thought:", "{" и т.п. внутри кода.
+            if step.action == "run_python" and raw_in.lstrip()[:1] not in ("{",):
+                m_code = re.search(
+                    r"Action Input:\s*(.+?)(?=\n\s*(?:Observation|Final Answer):|\Z)",
+                    text, re.DOTALL | re.IGNORECASE,
+                )
+                code = (m_code.group(1) if m_code else raw_in).strip()
+                step.action_input = {"code": code}
+            else:
+                step.action_input = _parse_action_input(raw_in)
 
     # Final Answer — ищем ВСЕГДА, даже если Action найден.
     m = RE_FINAL.search(text)

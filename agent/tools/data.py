@@ -208,6 +208,12 @@ class WriteExcelTool(BaseTool):
         "Записать данные в Excel. Аргументы: path (внутри output/), "
         "data (список списков), sheet (опционально, по умолчанию 'Sheet1'), "
         "formulas (dict: ячейка → формула, напр. {\"B4\": \"=SUM(B2:B3)\"}; "        "или вложенный dict: лист → {ячейка: формула}, напр. {\"Pivot\": {\"F2\": \"=SUM(B2:E2)\"}}), "
+        "formula_template (dict: массовые формулы по шаблону, для 100+ строк. "
+        "Формат: {\"sheet\": \"Лист\", \"columns\": {\"B\": {\"row_start\": 2, \"row_end\": 3004, "
+        "\"template\": \"=VLOOKUP($A{row},Data!$A:$G,7,FALSE)\"}}}. "
+        "Инструмент сам размножит template по строкам row_start..row_end, "
+        "подставляя {row}. Используй вместо formulas, когда формул > 100 — "
+        "не раздувает Action Input), "
         "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
         "append (True — дописать лист в существующий файл, False — новый файл), "
         "data_from_file (dict: лист → путь к CSV/XLSX. Читает данные из файла "
@@ -225,6 +231,7 @@ class WriteExcelTool(BaseTool):
         data: list | dict | None = None,
         sheet: str = "Sheet1",
         formulas: dict | None = None,
+        formula_template: dict | None = None,
         formulas_mode: str = "values",
         append: bool = False,
         data_from_file: dict | None = None,
@@ -494,6 +501,55 @@ class WriteExcelTool(BaseTool):
             return ToolResult(
                 ok=False, content="", error=f"Ошибка записи: {type(e).__name__}: {e}"
             )
+
+        # formula_template: массовые формулы по шаблону.
+        # Формат: {"sheet": "...", "columns": {"B": {"row_start": 2, "row_end": 3004, "template": "=VLOOKUP($A{row},...)"}}}
+        # Разворачиваем в плоский {ячейка: формула} и сливаем с formulas.
+        if formula_template:
+            _tpl_sheet = formula_template.get("sheet") or sheet
+            _tpl_cols = formula_template.get("columns") or {}
+            if not isinstance(_tpl_cols, dict):
+                return ToolResult(
+                    ok=False, content="",
+                    error="formula_template['columns'] должен быть dict: {колонка: {row_start, row_end, template}}",
+                )
+            _expanded: dict[str, str] = {}
+            for col, spec in _tpl_cols.items():
+                if not isinstance(spec, dict):
+                    return ToolResult(
+                        ok=False, content="",
+                        error=f"formula_template['columns'][{col!r}] должен быть dict",
+                    )
+                tpl = spec.get("template", "")
+                r0 = int(spec.get("row_start", 2))
+                r1 = int(spec.get("row_end", r0))
+                if not isinstance(tpl, str) or not tpl.startswith("="):
+                    return ToolResult(
+                        ok=False, content="",
+                        error=f"formula_template[{col!r}].template должен начинаться с '='",
+                    )
+                if "{row}" not in tpl:
+                    return ToolResult(
+                        ok=False, content="",
+                        error=f"formula_template[{col!r}].template должен содержать {{row}}",
+                    )
+                for r in range(r0, r1 + 1):
+                    _expanded[f"{col}{r}"] = tpl.replace("{row}", str(r))
+            # Всегда собираем ВЛОЖЕННЫЙ dict {лист: {ячейка: формула}},
+            # чтобы _normalize_formulas не отправил плоский dict на sheet (Sheet1).
+            if formulas:
+                if any(isinstance(v, dict) for v in formulas.values()):
+                    formulas = dict(formulas)
+                    formulas.setdefault(_tpl_sheet, {})
+                    formulas[_tpl_sheet] = {**formulas[_tpl_sheet], **_expanded}
+                else:
+                    # плоский formulas относится к default_sheet (sheet), шаблон — к _tpl_sheet
+                    _flat = {sheet: dict(formulas)} if sheet != _tpl_sheet else {}
+                    _flat.setdefault(_tpl_sheet, {})
+                    _flat[_tpl_sheet] = {**_flat.get(_tpl_sheet, {}), **_expanded}
+                    formulas = _flat
+            else:
+                formulas = {_tpl_sheet: _expanded}
 
         # Пересчёт формул, если переданы
         recalc_info = ""
