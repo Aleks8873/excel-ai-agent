@@ -218,7 +218,8 @@ class WriteExcelTool(BaseTool):
         "\"template\": \"=VLOOKUP($A{row},Data!$A:$G,7,FALSE)\"}}}. "
         "Инструмент сам размножит template по строкам row_start..row_end, "
         "подставляя {row}. Используй вместо formulas, когда формул > 100 — "
-        "не раздувает Action Input), "
+        "не раздувает Action Input. ОДНА колонка за вызов: в columns ровно "
+        "один ключ; для 8 колонок — 8 вызовов write_excel с append=True), "
         "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
         "append (True — дописать лист в существующий файл, False — новый файл), "
         "data_from_file (dict: лист → путь к CSV/XLSX. Читает данные из файла "
@@ -923,6 +924,47 @@ class WriteExcelTool(BaseTool):
                         f"(Data_Stock.merge(Data_Products[[\'Код\',\'Группа\']], on=\'Код\')) "
                         f"и сохрани в CSV уже с нужной колонкой, потом пиши формулы."
                     )
+                # Синтаксис: баланс скобок.
+                if formula.count("(") != formula.count(")"):
+                    wb.close()
+                    return (
+                        f"формула для {cell_ref} синтаксически неверна: несбалансированные "
+                        f"скобки (открывающих {formula.count(chr(40))}, закрывающих {formula.count(chr(41))}). "
+                        f"Excel удалит такую формулу при открытии. Исправь формулу."
+                    )
+                # Синтаксис: минимум аргументов в SUMIFS/COUNTIFS/AVERAGEIFS.
+                _fn_re = re.compile(r"\b(SUMIFS|COUNTIFS|AVERAGEIFS)\s*\(", _re.IGNORECASE)
+                for _m in _fn_re.finditer(formula):
+                    _start = _m.end()
+                    _depth = 1
+                    _i = _start
+                    while _i < len(formula) and _depth > 0:
+                        if formula[_i] == "(":
+                            _depth += 1
+                        elif formula[_i] == ")":
+                            _depth -= 1
+                        _i += 1
+                    _inner = formula[_start:_i-1]
+                    _args = 0
+                    _d = 0
+                    for _ch in _inner:
+                        if _ch == "(":
+                            _d += 1
+                        elif _ch == ")":
+                            _d -= 1
+                        elif _ch == "," and _d == 0:
+                            _args += 1
+                    if _inner.strip():
+                        _args += 1
+                    _fn_up = _m.group(1).upper()
+                    _min = 2 if _fn_up == "COUNTIFS" else 3
+                    if _args < _min:
+                        wb.close()
+                        return (
+                            f"формула {_fn_up} с {_args} аргумент(ами) для {cell_ref} — "
+                            f"нужно минимум {_min}. Excel удалит такую формулу при открытии. "
+                            f"Пример: =SUMIFS(Диапазон_суммы, Диапазон_критерия, Критерий)."
+                        )
                 if self._is_dynamic_array(formula):
                     normalized = self._normalize_xlws(formula)
                     ws[cell_ref] = ArrayFormula(cell_ref, normalized)
