@@ -293,6 +293,20 @@ class WriteExcelTool(BaseTool):
                     ),
                 )
 
+        # Путь: только output/ (или абсолютный внутри output/). Не писать в корень.
+        _p = Path(path)
+        if not _p.is_absolute():
+            _parts = _p.parts
+            if not (_parts and _parts[0].lower() == "output"):
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        f"путь {path!r} вне output/. Пиши ТОЛЬКО в output/<имя>.xlsx "
+                        f"(например, output/supply_report.xlsx). "
+                        "Не сокращай до имени файла и не пиши в корень проекта."
+                    ),
+                )
+
         # data_from_file: читаем CSV/XLSX в from_file_sheets
         from_file_sheets: dict[str, list] = {}
         if data_from_file:
@@ -448,8 +462,12 @@ class WriteExcelTool(BaseTool):
                 ),
             )
 
-        # Убираем префикс output/ если есть
-        if path.lower().startswith("output/") or path.lower().startswith("output\\"):
+        # Срезаем префикс output/ только если safe_dir сам указывает на output.
+        # При safe_dir="." (корень) path="output/foo.xlsx" должен остаться как есть.
+        _sd_name = self.safe_dir.name.lower()
+        if _sd_name == "output" and (
+            path.lower().startswith("output/") or path.lower().startswith("output\\")
+        ):
             path = path[7:].lstrip("/\\")
 
         target = (self.safe_dir / path).resolve()
