@@ -37,7 +37,7 @@ def get_default_tools(allow_write: bool = False) -> dict[str, BaseTool]:
     ]
     if allow_write:
         tools.append(WriteFileTool())
-        tools.append(WriteExcelTool())
+        tools.append(WriteExcelTool(safe_dir="."))
         tools.append(RunPythonTool())
         tools.append(CreateReportTool())
         tools.append(WriteVbaTool())

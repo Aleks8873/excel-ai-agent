@@ -221,7 +221,11 @@ class WriteExcelTool(BaseTool):
         "не раздувает Action Input. ОДНА колонка за вызов: в columns ровно "
         "один ключ; для 8 колонок — 8 вызовов write_excel с append=True), "
         "formulas_mode ('values' — пересчитать и заменить на числа, 'keep' — оставить формулы для Excel), "
-        "append (True — дописать лист в существующий файл, False — новый файл), "
+        "append (True — дописать лист в существующий файл), "
+        "overwrite (True — явно разрешить перезаписать существующий файл целиком; "
+        "без него перезапись запрещена), "
+        "replace_sheet (имя листа — заменить ТОЛЬКО этот лист, остальные сохранить; "
+        "в data должен быть ровно один лист), "
         "data_from_file (dict: лист → путь к CSV/XLSX. Читает данные из файла "
         "вместо передачи огромного списка в чат. Для Data-листа 100+ строк — "
         "ОБЯЗАТЕЛЬНО используй это, а не data)."
@@ -238,13 +242,56 @@ class WriteExcelTool(BaseTool):
         sheet: str = "Sheet1",
         formulas: dict | None = None,
         formula_template: dict | None = None,
-        formulas_mode: str = "values",
+        formulas_mode: str = "keep",
         append: bool = False,
+        overwrite: bool = False,
+        replace_sheet: str = "",
         data_from_file: dict | None = None,
         **_,
     ) -> ToolResult:
         if not path:
             return ToolResult(ok=False, content="", error="path не задан")
+
+        _target = (self.safe_dir / path).resolve()
+        if _target.exists():
+            _n = sum([bool(append), bool(overwrite), bool(replace_sheet)])
+            if _n > 1:
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        "взаимоисключающие флаги: append / overwrite / replace_sheet — "
+                        "выбери РОВНО один. append=True — дописать лист; "
+                        "overwrite=True — перезаписать книгу целиком; "
+                        "replace_sheet=<имя> — заменить только этот лист."
+                    ),
+                )
+            if _n == 0:
+                try:
+                    import openpyxl as _opx
+                    _wb = _opx.load_workbook(_target, read_only=True)
+                    _sheets = sorted(_wb.sheetnames)
+                    _wb.close()
+                except Exception:
+                    _sheets = []
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        f"файл {path} уже существует (листы: {_sheets}). "
+                        "Перезапись без явного согласия запрещена. Выбери одно: "
+                        "append=True — дописать новый лист; "
+                        "overwrite=True — перезаписать книгу целиком (старые листы исчезнут); "
+                        "replace_sheet=<имя листа> — заменить только этот лист, остальные сохранить."
+                    ),
+                )
+            if replace_sheet and isinstance(data, dict) and len(data) > 1:
+                return ToolResult(
+                    ok=False, content="",
+                    error=(
+                        f"replace_sheet={replace_sheet!r} требует ровно ОДИН лист в data, "
+                        f"а передано {len(data)}: {sorted(data)}. "
+                        "Либо передай один лист, либо используй append=True для нескольких."
+                    ),
+                )
 
         # data_from_file: читаем CSV/XLSX в from_file_sheets
         from_file_sheets: dict[str, list] = {}
@@ -429,7 +476,7 @@ class WriteExcelTool(BaseTool):
             # через run_python по правилу 22, Pivot — через write_excel).
             # Валидатор должен их видеть, иначе модель застрянет между
             # правилом 22 и требованием data.
-            if append and target.exists():
+            if target.exists() and not overwrite:
                 try:
                     import openpyxl as _opx
                     _wb = _opx.load_workbook(target, read_only=True)
@@ -440,7 +487,7 @@ class WriteExcelTool(BaseTool):
             missing = sorted(ref_sheets - existing)
             if missing:
                 have_file = ""
-                if append and target.exists():
+                if target.exists() and not overwrite:
                     try:
                         import openpyxl as _opx2
                         _wb2 = _opx2.load_workbook(target, read_only=True)
@@ -466,8 +513,21 @@ class WriteExcelTool(BaseTool):
             )
 
         try:
+            _replaced = None
             if append and target.exists():
                 wb = openpyxl.load_workbook(target)
+                first = True
+            elif replace_sheet and target.exists():
+                wb = openpyxl.load_workbook(target)
+                first = True
+                _want = replace_sheet.lower()
+                _actual = next((s for s in wb.sheetnames if s.lower() == _want), None)
+                if _actual is not None:
+                    _idx = wb.sheetnames.index(_actual)
+                    del wb[_actual]
+                    _replaced = _idx
+            elif overwrite and target.exists():
+                wb = openpyxl.Workbook()
                 first = True
             else:
                 wb = openpyxl.Workbook()
@@ -485,12 +545,15 @@ class WriteExcelTool(BaseTool):
                             return str(c) if c is not None else ""
                         if [_norm(c) for c in first_row] == [_norm(c) for c in header]:
                             rows = rows[1:]
-                elif first and not (append and target.exists()):
+                elif first and not (append and target.exists()) and not replace_sheet:
                     ws = wb.active
                     ws.title = sh
                     first = False
                 elif first and append and target.exists():
                     ws = wb.create_sheet(sh)
+                    first = False
+                elif first and _replaced is not None:
+                    ws = wb.create_sheet(sh, index=_replaced)
                     first = False
                 else:
                     ws = wb.create_sheet(sh)
@@ -628,8 +691,8 @@ class WriteExcelTool(BaseTool):
                         "\n\n\u26a0\ufe0f \u041a\u041e\u041b\u041e\u041d\u041a\u0418 "
                         "\u043d\u0430 \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u043d\u044b\u0445 "
                         "\u043b\u0438\u0441\u0442\u0430\u0445 (\u0438\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 "
-                        "\u044d\u0442\u0438 \u0431\u0443\u043a\u0432\u044b \u0432 SUMIFS, "
-                        "\u043d\u0435 \u0443\u0433\u0430\u0434\u044b\u0432\u0430\u0439):\n"
+                        "\u0442\u043e\u0447\u043d\u044b\u0435 \u0431\u0443\u043a\u0432\u044b \u0434\u043b\u044f \u0444\u043e\u0440\u043c\u0443\u043b: "
+                        "SUMIFS, COUNTIFS, VLOOKUP \u0438 \u0442.\u043f.; \u043d\u0435 \u0443\u0433\u0430\u0434\u044b\u0432\u0430\u0439):\n"
                         + "\n".join(parts)
                     )
             except Exception:
