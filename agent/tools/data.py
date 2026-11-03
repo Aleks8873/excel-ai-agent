@@ -33,6 +33,55 @@ def _referenced_sheets(formula: str) -> set[str]:
     return {m.group(1).strip().lower() for m in _SHEET_REF_RE.finditer(cleaned)}
 
 
+def _close_hint(missing, existing) -> str:
+    """Подсказка: ближайшие имена листов из файла (difflib)."""
+    try:
+        import difflib
+        have = sorted(existing)
+        hints = []
+        for m in missing:
+            c = difflib.get_close_matches(m, have, n=1, cutoff=0.5)
+            if c:
+                hints.append(f"{m!r} -> {c[0]!r}")
+        if hints:
+            return ("\n\u0412\u043e\u0437\u043c\u043e\u0436\u043d\u043e, \u0442\u044b "
+                    "\u0438\u043c\u0435\u043b \u0432 \u0432\u0438\u0434\u0443: "
+                    + "; ".join(hints)
+                    + ". \u0418\u0441\u043f\u043e\u043b\u044c\u0437\u0443\u0439 \u0442\u043e\u0447\u043d\u044b\u0435 "
+                    "\u0438\u043c\u0435\u043d\u0430 \u0438\u0437 \u043f\u043e\u0441\u043b\u0435\u0434\u043d\u0435\u0433\u043e "
+                    "write_excel/\u0441\u043f\u0438\u0441\u043a\u0430 \u043b\u0438\u0441\u0442\u043e\u0432.")
+    except Exception:
+        pass
+    return ""
+
+
+def _formula_is_array_heavy(formula: str) -> tuple[bool, str]:
+    """Проверяет массивно-тяжёлые формулы на целые столбцы.
+
+    Такие формулы Excel не пересчитает без CSE (даёт #NAME?/#VALUE!),
+    а formulas падает с MemoryError при загрузке (dense-модель по A:A).
+
+    Возвращает (is_heavy, detail).
+    """
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return False, ""
+    import re as _r
+    up = formula.upper()
+    # 1) CHOOSE({1,2}, ...) — массивная склейка
+    if _r.search(r"CHOOSE\s*\(\s*\{", up):
+        return True, ("формула использует CHOOSE({...}) — это массивная формула, "
+                      "Excel её не пересчитает без CSE, formulas падает с MemoryError")
+    # 2) конкатенация целых столбцов: A:A & B:B
+    if _r.search(r"[A-Z]{1,3}:[A-Z]{1,3}\s*&", up) or _r.search(r"&\s*[A-Z]{1,3}:[A-Z]{1,3}", up):
+        return True, ("конкатенация целых столбцов (A:A & B:B) — массивная "
+                      "формула на миллионы ячеек")
+    # 3) SUMPRODUCT с делением и диапазоном A:A — деление массивов
+    if "SUMPRODUCT" in up and "/" in up and _r.search(r"[A-Z]{1,3}:[A-Z]{1,3}", up):
+        return True, ("SUMPRODUCT с делением на диапазон A:A — массивная "
+                      "формула, Excel даст #VALUE!, formulas — MemoryError")
+    return False, ""
+
+
 def _formula_has_sumifs_literals(formula: str) -> tuple[bool, str]:
     """Проверяет, есть ли в SUMIFS/COUNTIFS/AVERAGEIFS строковый литерал-критерий.
 
@@ -103,9 +152,24 @@ def normalize_df(df, empty=False):
             c.strip() if isinstance(c, str) else c for c in orig_cols
         ]
     else:
-        raise RuntimeError(
-            f"bizpack изменил число/порядок колонок: было {len(orig_cols)}, стало {len(clean.columns)}"
-        )
+        # B5: не теряем данные. bp.clean обычно переименовывает col_* по
+        # позиции; если число колонок изменилось — восстанавливаем имена
+        # позиционно до min(len), недостающие колонки добиваем NaN,
+        # лишние — отбрасываем, и фиксируем факт в attrs.
+        n_out = len(clean.columns)
+        n_min = min(len(orig_cols), n_out)
+        new_cols = list(orig_cols[:n_min])
+        if n_out > n_min:
+            new_cols += [f"extra_{i}" for i in range(n_out - n_min)]
+        clean.columns = new_cols
+        for c in orig_cols[n_min:]:
+            clean[c] = float("nan")
+        clean = clean[[c for c in orig_cols if c in clean.columns]]
+        clean.attrs["col_mismatch"] = {
+            "before": len(orig_cols),
+            "after": n_out,
+            "restored": n_min,
+        }
     if not empty:
         key_cols = [c for c in orig_cols if c in ("Менеджер", "Сумма")]
         if key_cols:
@@ -355,8 +419,8 @@ class WriteExcelTool(BaseTool):
                 except Exception as e:
                     return ToolResult(ok=False, content="", error=f"Ошибка чтения {file_path}: {e}")
 
-        if not data and not from_file_sheets:
-            return ToolResult(ok=False, content="", error="data пуст (и data_from_file не задан)")
+        if not data and not from_file_sheets and not formula_template and not formulas:
+            return ToolResult(ok=False, content="", error="data пуст (и data_from_file, formula_template, formulas не заданы)")
 
         # Жёсткая защита от больших данных в чате (правило 22).
         # Если в data > 30 строк — модель должна была сохранить в CSV
@@ -438,6 +502,18 @@ class WriteExcelTool(BaseTool):
                 formulas.items() if any(isinstance(v, dict) for v in formulas.values()) else [(sheet, formulas)]
             ):
                 for cell, f in fdict.items():
+                    is_heavy, hdetail = _formula_is_array_heavy(f)
+                    if is_heavy:
+                        return ToolResult(
+                            ok=False, content="",
+                            error=(
+                                f"{sh_key}!{cell}: {hdetail}. "
+                                f"Переделай без массивных формул: добавь в лист "
+                                f"данных колонку-ключ и используй VLOOKUP/INDEX+MATCH "
+                                f"по ключу, либо SUMIFS/COUNTIFS. Для 1000+ строк "
+                                f"детализацию формулами не делай — только сводные."
+                            ),
+                        )
                     has_lit, detail = _formula_has_sumifs_literals(f)
                     if has_lit:
                         return ToolResult(
@@ -520,6 +596,7 @@ class WriteExcelTool(BaseTool):
                         f"({sorted(data_by_sheet)}), ни в существующем файле{have_file}. "
                         f"Либо добавь эти листы в data, либо запиши их в файл заранее "
                         f"(run_python по правилу 22) и вызови write_excel с append=True."
+                        + _close_hint(missing, existing)
                     ),
                 )
 
@@ -552,29 +629,40 @@ class WriteExcelTool(BaseTool):
                 first = True
 
             for sh, rows in data_by_sheet.items():
+                _created = False
                 if append and target.exists() and sh in wb.sheetnames:
                     # Дописываем в существующий лист, НЕ удаляя его.
                     ws = wb[sh]
-                    # Пропускаем заголовок, если первая строка rows совпадает с ws[1].
-                    if rows and ws.max_row >= 1:
-                        header = [c.value for c in ws[1]]
-                        first_row = list(rows[0]) if isinstance(rows[0], (list, tuple)) else [rows[0]]
-                        def _norm(c):
-                            return str(c) if c is not None else ""
-                        if [_norm(c) for c in first_row] == [_norm(c) for c in header]:
-                            rows = rows[1:]
                 elif first and not (append and target.exists()) and not replace_sheet:
                     ws = wb.active
                     ws.title = sh
                     first = False
                 elif first and append and target.exists():
-                    ws = wb.create_sheet(sh)
+                    # B3: при append в существующий файл и дефолтном листе
+                    # (Sheet1, модель лист не указала) — пишем в активный лист
+                    # файла, а не создаём новый Sheet1 (иначе данные "теряются").
+                    if sh == "Sheet1" and sh not in wb.sheetnames:
+                        ws = wb.active
+                    else:
+                        ws = wb.create_sheet(sh)
+                        _created = True
                     first = False
                 elif first and _replaced is not None:
                     ws = wb.create_sheet(sh, index=_replaced)
+                    _created = True
                     first = False
                 else:
                     ws = wb.create_sheet(sh)
+                    _created = True
+                # B3: при append в существующий лист пропускаем строку-заголовок,
+                # если она совпадает с ws[1] (с учётом strip) и после неё есть данные.
+                if append and target.exists() and not _created and rows and ws.max_row >= 1:
+                    header = [c.value for c in ws[1]]
+                    first_row = list(rows[0]) if isinstance(rows[0], (list, tuple)) else [rows[0]]
+                    def _norm(c):
+                        return str(c).strip() if c is not None else ""
+                    if [_norm(c) for c in first_row] == [_norm(c) for c in header] and len(rows) > 1:
+                        rows = rows[1:]
                 for row in rows:
                     if isinstance(row, (list, tuple)):
                         ws.append(list(row))
@@ -627,7 +715,14 @@ class WriteExcelTool(BaseTool):
                 if "{row}" not in tpl:
                     return ToolResult(
                         ok=False, content="",
-                        error=f"formula_template[{col!r}].template должен содержать {{row}}",
+                        error=(
+                            f"formula_template[{col!r}].template должен содержать {{row}} "
+                            f"(подстановка номера строки). Пример: "
+                            f"{{\"sheet\": \"Лист\", \"columns\": "
+                            f"{{\"B\": {{\"row_start\": 2, \"row_end\": 100, "
+                            f"\"template\": \"=SUMIFS(Data!C:C, Data!A:A, A{{row}})\"}}}}}}. "
+                            f"Без {{row}} шаблон не размножить по строкам."
+                        ),
                     )
                 for r in range(r0, r1 + 1):
                     _expanded[f"{col}{r}"] = tpl.replace("{row}", str(r))
@@ -685,6 +780,26 @@ class WriteExcelTool(BaseTool):
 
         mode_info = " (append)" if append and target.exists() else ""
         cols_info = ""
+        # Всегда показываем ИТОГОВЫЙ список листов файла: модель часто
+        # ссылается на имена из исходных файлов (Sheet1), которых в новом
+        # файле нет. Явный список — источник истины для формул.
+        try:
+            import openpyxl as _oxl0
+            _wb0 = _oxl0.load_workbook(target, read_only=True)
+            _sheets_now = list(_wb0.sheetnames)
+            _wb0.close()
+            cols_info += (
+                "\n\n⚠️ ЛИСТЫ ФАЙЛА "
+                "(это ВСЕ листы, других нет): "
+                + ", ".join(_sheets_now)
+                + ". В формулах используй "
+                "ТОЛЬКО эти имена. "
+                "Имена из исходных файлов "
+                "(Sheet1, orders_in_transit и т.п.) в этом файле "
+                "НЕ существуют."
+            )
+        except Exception:
+            pass
         if data_from_file:
             # Подсказка модели: точные буквы колонок на записанных листах.
             # Факт 2026-10-26: модель путала D (Сумма) и E (Дата) из-за того,
@@ -965,6 +1080,11 @@ class WriteExcelTool(BaseTool):
             ws = wb[actual_sheet]
             from openpyxl.worksheet.formula import ArrayFormula
             for cell_ref, formula in formulas.items():
+                # Терпим ключ с именем листа ("Лист!C2"): отрезаем префикс.
+                if isinstance(cell_ref, str) and "!" in cell_ref:
+                    _pref, _cell = cell_ref.rsplit("!", 1)
+                    if _pref.strip("'").lower() == str(actual_sheet).lower():
+                        cell_ref = _cell
                 if not isinstance(formula, str) or not formula.startswith("="):
                     wb.close()
                     return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
@@ -1070,6 +1190,7 @@ class WriteExcelTool(BaseTool):
         try:
             import openpyxl
             import formulas as fml
+            from openpyxl.worksheet.formula import ArrayFormula
         except ImportError as e:
             return f"зависимость не установлена: {e}"
 
@@ -1135,10 +1256,25 @@ class WriteExcelTool(BaseTool):
             if key not in solution:
                 return f"formulas не вернул ключ {key!r}"
             raw = solution[key].value
-            try:
-                val = raw[0][0]
-            except (IndexError, TypeError):
-                return f"не удалось извлечь значение из {key!r}: {raw!r}"
+            # B2: formulas может вернуть скаляр вместо массива [[val]].
+            # Тогда raw[0][0] падает — извлекаем безопасно.
+            if hasattr(raw, "shape"):
+                if getattr(raw, "size", 1) == 0:
+                    return f"пустой результат в {key!r}"
+                _arr = raw
+                while hasattr(_arr, "shape") and getattr(_arr, "ndim", 0) > 0 and _arr.shape[0] == 1 and _arr.ndim > 2:
+                    _arr = _arr[0]
+                try:
+                    val = _arr[0][0] if getattr(_arr, "ndim", 0) >= 2 else _arr.flat[0]
+                except (IndexError, TypeError):
+                    return f"не удалось извлечь значение из {key!r}: {raw!r}"
+            elif isinstance(raw, (list, tuple)):
+                if len(raw) == 0:
+                    return f"пустой результат в {key!r}"
+                first = raw[0]
+                val = first[0] if isinstance(first, (list, tuple)) and len(first) > 0 else first
+            else:
+                val = raw
             # Ошибка формулы (#REF!, #DIV/0!, #VALUE!): не пишем её в файл.
             # Если бы записали, шаг 5 поймал бы, но файл уже перезаписан.
             if isinstance(val, str) and val.startswith("#"):

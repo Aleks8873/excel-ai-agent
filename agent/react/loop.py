@@ -68,6 +68,7 @@ Final Answer: <финальный ответ>
 22. **В SUMIFS/COUNTIFS/AVERAGEIFS критерий: константа — литералом, меняющийся — ссылкой.** Если критерий в задаче задан константой (`"да"`, `">0"`, `"Иванов"`, `"<>"`), пиши его ПРЯМО в формулу: `=COUNTIFS(Data!F:F,"да",Data!B:B,"S1")`. Если критерий меняется по строкам/колонкам pivot (протягивание), — ссылка на ячейку-заголовок: `=SUMIFS(Data!D:D, Data!A:A, A2, Data!C:C, B$1)`. Не заводи вспомогательные ячейки только ради константы.
 22a. **Диапазоны в формулах — ЦЕЛЫЕ СТОЛБЦЫ, не фиксированные строки.** Пиши `Data!D:D`, `Data!A:A`, а не `Data!D$2:D$2355`. Фиксированный диапазон ломается, если в разных листах разное число строк (например, `SUMIFS(Data_Stock!C$2:C$2355, Data_ProductCards!C$2:C$501, A2)` — разные длины, Excel даст `#VALUE!`). Целые столбцы работают в `SUMIFS`, `COUNTIFS`, `AVERAGEIFS`, `VLOOKUP`, `XLOOKUP`. Исключение — `INDEX/MATCH`: движок пересчёта не поддерживает `MATCH` с целым столбцом (`#VALUE!`); для поиска используй `VLOOKUP`/`XLOOKUP`, а не `INDEX/MATCH`. Второе исключение — `SUMPRODUCT(... / COUNTIFS(...))` (подсчёт уникальных): с целыми столбцами пересчёт зависает; используй фиксированный диапазон (`SUMPRODUCT((Data!B2:B2355="S1")/COUNTIFS(Data!B2:B2355,"S1",Data!A2:A2355,Data!A2:A2355))`), а лучше — не считай уникальные формулой: добавь в Data-лист готовый флаг/колонку через `run_python`.
 22b. **Массовые формулы (100+ строк, например детализация 1000+ строк) — через `formula_template`, а не `formulas`.** `formulas` — это словарь `{ячейка: формула}`: 1000 строк × 5 колонок = 5000 формул, не влезет в Action Input (лимит 5000 символов). `formula_template` — это шаблон: `{"sheet": "Лист", "columns": {"B": {"row_start": 2, "row_end": 3004, "template": "=VLOOKUP($A{row},Data!$A:$G,7,FALSE)"}}}`. Инструмент сам размножит `template` по строкам `row_start..row_end`, подставляя `{row}`. Используй `formula_template` для любой колонки, где формул больше 100. `formulas` — только для 5–50 штучных формул (итоги, шапка). **ОДИН вызов `formula_template` — ОДНА колонка** (в `columns` ровно один ключ). 8 колонок = 8 вызовов `write_excel` с `append=True`. Не пихай все колонки в один вызов — `Action Input` не влезет (лимит 5000).
+22d. **Формулы — не массивные.** `CHOOSE({1,2}, ...)`, конкатенация целых столбцов (`Data!A:A & Data!B:B`), `SUMPRODUCT` с делением на диапазон — ЗАПРЕЩЕНЫ: Excel даёт `#NAME?`/`#VALUE!`, `formulas` падает с `MemoryError`. Для поиска по составному ключу добавь в лист данных ОДНУ колонку-ключ (`df["key"] = df["Код"].astype(str)+"|"+df["Склад"]`) через `run_python` и используй `VLOOKUP($A2, Data!$K:$L, 2, FALSE)` (или `XLOOKUP`). Для агрегатов — `SUMIFS`/`COUNTIFS` с целыми столбцами и критерием-ссылкой (правило 22). Детализацию на 1000+ строк не делай через `formulas` — только `formula_template` (правило 22b) и только не массивными формулами. **Уникальные (distinct count, напр. SKU):** НЕ через `SUMPRODUCT(1/COUNTIFS(...))` (массивная, запрещена). В `run_python` добавь в лист данных колонку-флаг: `df['Уник'] = (~df.duplicated(['Код','Склад'])).astype(int)` (1 — первая встреча `Код|Склад`, 0 — повтор), сохрани CSV, а в сводной пиши `=SUMIFS(Data!Уник:Уник, Data!Склад:Склад, A2)`. Ничего лишнего (сводных, листов, колонок) сверх задачи не добавляй.
 22c. **Путь к выходу — ровно как в задаче, не сокращай.** Если задача говорит `output/supply_report.xlsx` — передавай в `write_excel` и `read_excel` именно `output/supply_report.xlsx`, а не `supply_report.xlsx` и не `D:/.../supply_report.xlsx`. После записи читай файл ТЕМ ЖЕ `path`, что писал: иначе `read_excel` не найдёт файл (он в `output/`, а не в корне). Один путь на всю задачу.
 23. **Агрегат с фильтром по диапазону — через `FILTER`, не через `IF`-массив.** `MEDIAN(IF(диапазон_условие, диапазон_значений))`, `SUM(IF(...))`, `AVERAGE(IF(...))`, `MAX(IF(...))`, `MIN(IF(...))`, `COUNT(IF(...))` — библиотека `formulas` их не пересчитывает (`#NUM!`), файл формально не битый, но значения не видны. Правильно: `=MEDIAN(FILTER(B2:B12, (C2:C12>0.01)))`, `=SUM(FILTER(...))`. Или `AGGREGATE`/`SUMPRODUCT`. Валидатор `write_excel` отклонит `IF`-массив с диапазоном — переделывай сразу.
 
@@ -361,11 +362,20 @@ class ReActLoop:
             return None
         if result.ok:
             if step.action == "read_file" and result.content:
-                return "<data>" + chr(10) + result.content + chr(10) + "</data>"
-            return result.content
-        if result.error:
-            return f"Ошибка инструмента: {result.error}\n\n{result.content}"
-        return f"Ошибка инструмента (без описания):\n\n{result.content}"
+                obs = "<data>" + chr(10) + result.content + chr(10) + "</data>"
+            else:
+                obs = result.content
+        elif result.error:
+            obs = f"Ошибка инструмента: {result.error}\n\n{result.content}"
+        else:
+            obs = f"Ошибка инструмента (без описания):\n\n{result.content}"
+        # Бюджет контекста: длинный Observation режем (полный — в логе/трейсе).
+        _LIMIT = 6000
+        if isinstance(obs, str) and len(obs) > _LIMIT:
+            _cut = len(obs) - _LIMIT
+            obs = (obs[:_LIMIT]
+                   + f"\n... [обрезано {_cut} символов; полный вывод — в логе/трейсе]")
+        return obs
     def _collect_expected_files(self, steps: list[ReActStep], task: str = "") -> list[str]:
         """Собирает пути файлов, которые агент ОБЕЩАЛ создать."""
         paths = []
@@ -400,6 +410,11 @@ class ReActLoop:
                 seen.add(p)
                 uniq.append(p)
         return uniq
+
+    def _write_action_ok(self, step) -> bool:
+        """True, если пишущий Action завершился без ошибки (по observation)."""
+        obs = (step.observation or "").lstrip()
+        return bool(obs) and not obs.startswith("Ошибка")
 
     def _file_exists(self, rel_path: str, min_mtime: float | None = None) -> bool:
         """Проверяет, что файл реально создан. Ищет в корне и в output/.
@@ -708,6 +723,31 @@ class ReActLoop:
                     (s.is_action and s.action in write_actions)
                     for s in result.steps
                 )
+                if had_write:
+                    _write_steps = [s for s in result.steps
+                                    if s.is_action and s.action in write_actions]
+                    _any_ok = any(self._write_action_ok(s) for s in _write_steps)
+                    _new_files_b7 = self._new_files_in_output(t_start)
+                    if (not _any_ok) and _new_files_b7 and self._verify_no_write < 2:
+                        self._verify_no_write += 1
+                        self._no_write_warned = True
+                        _acts = ", ".join(sorted({s.action for s in _write_steps}))
+                        self._log("[VERIFY] пишущий Action провалился, но файлы "
+                                  "есть (созданы не им) — уточняю источник.")
+                        messages.append(Message(role="assistant", content=raw))
+                        messages.append(Message(
+                            role="user",
+                            content=(
+                                f"Ты вызвал {_acts}, но инструмент вернул ошибку, "
+                                f"а файлы в output/ появились (вероятно, через "
+                                f"run_python). Не утверждай, что записал через "
+                                f"{_acts}, если он упал. Дай Final Answer честно: "
+                                f"укажи реальный способ (run_python/to_excel) "
+                                f"и пути файлов."
+                            ),
+                        ))
+                        continue
+
                 if not had_write:
                     new_files = self._new_files_in_output(t_start)
                     if (
@@ -777,11 +817,23 @@ class ReActLoop:
                     if self._no_write_warned:
                         new_files = self._new_files_in_output(t_start)
                         if not new_files:
+                            # Не принимаем ложь: финал без «файл создан».
+                            result.stopped_reason = "no_write"
                             result.final_answer = (
-                                "⚠️ ВНИМАНИЕ: модель не вызвала ни одного "
-                                "пишущего инструмента и файл не создан.\n\n"
-                                + result.final_answer
+                                "⚠️ Задача НЕ завершена: модель не вызвала "
+                                "ни одного пишущего инструмента, и свежего "
+                                "файла в output/ нет. Утверждение модели о "
+                                "создании файла отклонено.\n\n"
+                                "Что сделать: вызови write_excel/write_file "
+                                "с реальными данными, затем проверь файл."
                             )
+                            self._log(f"[NO_WRITE] {result.final_answer}")
+                            self._emit("final", {"answer": result.final_answer})
+                            result.elapsed_total = time.time() - t_start
+                            self._log_expense(result)
+                            self._save_session(result, task, messages)
+                            self._emit("run_end", self._run_end_data(result))
+                            return result
 
                 result.stopped_reason = "final_answer"
                 self._log(f"[FINAL] {result.final_answer[:500]}")

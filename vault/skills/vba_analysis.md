@@ -1,7 +1,7 @@
 ---
 
 name: vba_analysis
-description: Анализ VBA-макросов для Excel
+description: Анализ VBA-макросов для Excel (read_vba/write_vba — deferred, инструментов пока нет)
 triggers: [vba, макрос, macro, sub, dim, workbook, worksheet, .bas]
 
 ---

@@ -99,17 +99,23 @@ class Router:
         messages: list[Message],
         choice: str,
     ) -> list[Message]:
-        """Для облака — только system + последний user.
-        Для локала — system + последние 6 сообщений."""
-        if choice == "cloud":
-            system_msgs = [m for m in messages if m.role == "system"]
-            non_system = [m for m in messages if m.role != "system"]
-            return system_msgs + non_system[-6:]
+        """system + последние 6 сообщений, но с лимитом по объёму.
 
-        # Локально: system + последние N не-system сообщений
+        Если суммарно символов больше HISTORY_CHAR_LIMIT — оставляем
+        system + минимум 2 последних сообщения (свежие важнее).
+        """
         system_msgs = [m for m in messages if m.role == "system"]
         non_system = [m for m in messages if m.role != "system"]
-        return system_msgs + non_system[-6:]
+        tail = non_system[-6:]
+
+        _LIMIT = 40000
+        def _size(ms):
+            return sum(len(m.content or "") for m in ms)
+
+        # Режем с начала tail, пока не уложимся (минимум 2 последних).
+        while len(tail) > 2 and _size(system_msgs + tail) > _LIMIT:
+            tail = tail[1:]
+        return system_msgs + tail
     def _calc_cost(
         self,
         response: LLMResponse,
