@@ -1,24 +1,17 @@
 # Реестр багов и задач
 
 Единый список. `PROJECT_MAP.md` ссылается сюда, не дублирует.
-Статусы: `open` / `fixed` / `wontfix` / `deferred`.
-Закрытые (fixed) — см. `docs/HISTORY.md` (по сессиям).
+Статусы: `open` / `deferred` / `wontfix`. **Fixed здесь НЕ держим** — закрытые баги уходят в `docs/HISTORY.md` (по сессиям).
 
 ## 🔴 Активные (влияют на боевые прогоны)
 
 | # | Файл | Симптом | Серьёзность | Статус |
 |---|---|---|---|---|
-| B1 | `agent/tools/data.py` | `_apply_formulas`: `ArrayFormula` без импорта в одном месте — `NameError` в `values` при динамической формуле | 🔴 | open |
-| B2 | `agent/tools/data.py` | `_apply_formulas`: `raw[0][0]` падает, если формула вернула скаляр, а не массив | 🔴 | open |
-| B3 | `agent/tools/data.py` | `data_from_file` + `append=True`: заголовок может дублироваться (`str()` без `strip`) | 🔴 | open |
-| B4 | `agent/tools/data.py` | `run_python` не откатывает **модифицированные** `.xlsm/.xlsb` (валидатор обойдён, макрос испорчен) | 🔴 | open |
-| B5 | `agent/tools/data.py` | `normalize_df` `raise` при расхождении колонок — данные теряются | 🔴 | open |
-| B6 | `agent/react/loop.py` | `step_timeout` не убивает поток — утечка до 50 потоков за прогон | 🔴 | open |
-| B7 | `agent/react/loop.py` | `_verify_no_write` не ловит «врёт» (файл создан `run_python`, а модель говорит «через write_excel») | 🔴 | open |
+| B4 | `agent/tools/data.py` | `run_python` не откатывает **модифицированные** `.xlsm/.xlsb` (валидатор обойдён, макрос испорчен) | 🔴 | deferred (до VBA) |
+| B6 | `agent/react/loop.py` | `step_timeout` не убивает поток — утечка до 50 потоков за прогон | 🔴 | deferred (неактуален по факту) |
 | B8 | `agent/react/parser.py` | `RE_ACTION` без `^` ловит `Action:` внутри `Action Input` → ложный `action` | 🟡 | open |
 | B9 | `agent/react/parser.py` | `run_python` + JSON с `code`: `_fix_control_chars` не применяется к этой ветке | 🟡 | open |
 | B10 | `agent/tools/filesystem.py` | `WriteFileTool._raw_content` — мёртвый код + неверный regex (`.*?` с DOTALL) | 🟢 | open |
-| B11 | `agent/router.py` | `_prepare_payload`: cloud и local идентичны (6 последних), комментарий врёт про 1 | 🟡 | open |
 | B12 | `agent/providers/openrouter.py` | `max_tokens=16384` константа — reasoning-модели уходят в reasoning, content пуст | 🟡 | open |
 | B13 | `agent/providers/openrouter.py` | `RETRYABLE_STATUS` без `408/425/409` | 🟡 | open |
 | B14 | `agent/providers/ollama.py` | `keep_alive="30m"` хардкод (не из `.env`) | 🟢 | open |
@@ -26,7 +19,6 @@
 | B16 | `config.yaml` | `pricing` устарел — `_calc_cost` вернёт 0 для новых моделей | 🟡 | open |
 | B17 | `requirements.txt` | версии из будущего (`pandas==3.0.6`, `numpy==2.5.4` и т.п.) — `pip install` на чистой машине упадёт | 🔴 | open |
 | B18 | `requirements.txt` / lock | `textual-serve` в `requirements`, нет в lock; `formulas[excel]` без extra | 🔴 | open |
-| B19 | `PROJECT_MAP.md` | шапка HEAD устарела (было `a709cdf`) | 🟢 | fixed 2026-11-02 |
 | B20 | `config/models.yaml` | `super` — `active`, но 404; fallback `ultra → super` сломан | 🟡 | deferred |
 
 ## 🟡 Средние (не блокеры, но мешают)
