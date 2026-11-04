@@ -656,13 +656,20 @@ class WriteExcelTool(BaseTool):
                     _created = True
                 # B3: при append в существующий лист пропускаем строку-заголовок,
                 # если она совпадает с ws[1] (с учётом strip) и после неё есть данные.
-                if append and target.exists() and not _created and rows and ws.max_row >= 1:
+                if append and target.exists() and rows and ws.max_row >= 1:
                     header = [c.value for c in ws[1]]
                     first_row = list(rows[0]) if isinstance(rows[0], (list, tuple)) else [rows[0]]
                     def _norm(c):
                         return str(c).strip() if c is not None else ""
                     if [_norm(c) for c in first_row] == [_norm(c) for c in header] and len(rows) > 1:
                         rows = rows[1:]
+                # Новый лист в openpyxl содержит пустую строку 1 —
+                # удаляем её, чтобы данные начинались с строки 1
+                # (иначе заголовок съезжает на 2, формулы A2 ломаются).
+                if _created and ws.max_row == 1 and all(
+                    c.value is None for c in ws[1]
+                ):
+                    ws.delete_rows(1)
                 for row in rows:
                     if isinstance(row, (list, tuple)):
                         ws.append(list(row))
