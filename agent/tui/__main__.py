@@ -88,7 +88,11 @@ def build_react(
             )
         react_provider = providers[cloud_key]
     else:
-        react_provider = providers.get("ultra") or local
+        react_provider = (
+            providers.get(registry.default_cloud())
+            if registry.default_cloud()
+            else None
+        ) or providers.get("ultra") or local
 
     fb_key = registry.fallback_for(cloud_key) if cloud_key else None
     if fb_key and fb_key in providers:
@@ -113,6 +117,9 @@ def build_react(
         extra_context=extra_context,
         fallback_provider=react_fallback,
         vault=vault,
+        contract=os.getenv("AGENT_CONTRACT") or (
+            "contract.json" if Path("contract.json").exists() else None
+        ),
     )
 
 

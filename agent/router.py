@@ -1,5 +1,6 @@
 from pathlib import Path
 from datetime import date
+import re
 import yaml
 
 from agent.providers.base import BaseProvider, Message, LLMResponse
@@ -14,6 +15,7 @@ class Router:
         cloud: BaseProvider,
         config_path: str | Path = "config.yaml",
         vault: ObsidianVault | None = None,
+        expenses_dir: str | Path | None = None,
     ):
         self.local = local
         self.cloud = cloud
@@ -21,10 +23,15 @@ class Router:
         self.vault = vault
 
         # Счётчик расходов
-        self.spent_today_usd = 0.0
         self.daily_limit_usd = float(self.config.get("daily_limit_usd", 0.50))
-        self._expenses_dir = Path("vault/memory/expenses")
+        self._expenses_dir = (
+            Path(expenses_dir) if expenses_dir else Path("vault/memory/expenses")
+        )
         self._expenses_dir.mkdir(parents=True, exist_ok=True)
+        # Расходы за сегодня, уже записанные в файл (в т.ч. ReAct и прошлыми
+        # процессами): без этого счётчик всегда начинался с нуля и дневной
+        # лимит не ограничивал ничего.
+        self.spent_today_usd = self._load_today_spend()
 
     def _load_config(self, path: str | Path) -> dict:
         p = Path(path)
@@ -34,6 +41,28 @@ class Router:
             )
         with p.open("r", encoding="utf-8") as f:
             return yaml.safe_load(f)
+
+    _RE_COST = re.compile(r"\|\s*\$([0-9]+(?:\.[0-9]+)?)\s*$", re.MULTILINE)
+
+    def _load_today_spend(self) -> float:
+        """Сумма сегодняшних расходов из vault/memory/expenses/YYYY-MM-DD.md."""
+        path = self._expenses_dir / f"{date.today().isoformat()}.md"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            return 0.0
+        total = 0.0
+        for raw in self._RE_COST.findall(text):
+            try:
+                total += float(raw)
+            except ValueError:
+                continue
+        return total
+
+    def add_spend(self, cost_usd: float) -> None:
+        """Учесть расход, уже записанный в файл другим компонентом (ReAct)."""
+        if cost_usd and cost_usd > 0:
+            self.spent_today_usd += float(cost_usd)
 
     def _is_private(self, text: str) -> bool:
         """Проверка на приватность — используется в fallback."""
@@ -94,11 +123,7 @@ class Router:
         non_system = [m for m in messages if m.role != "system"]
         return system_msgs + [memory_msg] + non_system
 
-    def _prepare_payload(
-        self,
-        messages: list[Message],
-        choice: str,
-    ) -> list[Message]:
+    def _prepare_payload(self, messages: list[Message]) -> list[Message]:
         """system + последние 6 сообщений, но с лимитом по объёму.
 
         Если суммарно символов больше HISTORY_CHAR_LIMIT — оставляем
@@ -162,10 +187,10 @@ class Router:
 
     def _check_limit(self) -> None:
         """Бросает RuntimeError, если превышен дневной лимит."""
-        if self.spent_today_usd > self.daily_limit_usd:
+        if self.spent_today_usd >= self.daily_limit_usd:
             raise RuntimeError(
                 f"Дневной лимит превышен: "
-                f"${self.spent_today_usd:.4f} > ${self.daily_limit_usd:.4f}. "
+                f"${self.spent_today_usd:.4f} >= ${self.daily_limit_usd:.4f}. "
                 f"Агент остановлен."
             )
 
@@ -190,7 +215,7 @@ class Router:
             provider = fallback
             choice = "local" if choice == "cloud" else "cloud"
 
-        payload = self._prepare_payload(messages, choice)
+        payload = self._prepare_payload(messages)
         # Память подмешиваем ТОЛЬКО для локала — облако не должно видеть прошлое
         if choice == "local":
             payload = self._inject_memory(payload, last_user)
@@ -220,7 +245,7 @@ class Router:
                     f"переключаюсь на {fallback.name}"
                 )
                 fb_choice = "local" if choice == "cloud" else "cloud"
-                fb_payload = self._prepare_payload(messages, fb_choice)
+                fb_payload = self._prepare_payload(messages)
                 response = fallback.chat(fb_payload)
                 # Fallback тоже тратит деньги: логируем расход и увеличиваем счётчик
                 fb_cost = self._calc_cost(response, fallback.name, response.model)

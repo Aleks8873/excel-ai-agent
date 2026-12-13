@@ -103,6 +103,43 @@ def _strip_trailing_quote(s: str) -> str:
         return s[:-1]
     return s
 
+def _unescape_one_level(raw: str) -> str:
+    """Снимает ОДИН слой экранирования, не трогая не-ASCII символы.
+
+    Раньше здесь был raw.encode("utf-8").decode("unicode_escape"):
+    он декодирует UTF-8 байты как latin-1, поэтому "Данные" превращались
+    в "Ð”Ð°Ð½Ð½Ñ‹Ðµ" — путь молча уходил в инструмент уже битым.
+    Раскрываем только \\" \\' \\\\ \\n \\r \\t, остальное оставляем как есть.
+    """
+    if not raw:
+        return raw
+    out = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == "\\" and i + 1 < n:
+            nxt = raw[i + 1]
+            if nxt in ('"', "'", "\\"):
+                out.append(nxt)
+                i += 2
+                continue
+            if nxt == "n":
+                out.append("\n")
+                i += 2
+                continue
+            if nxt == "r":
+                out.append("\r")
+                i += 2
+                continue
+            if nxt == "t":
+                out.append("\t")
+                i += 2
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
 def _fix_control_chars_in_strings(raw: str) -> str:
     """Заменяет «живые» переводы строк/табы ВНУТРИ JSON-строк на \\n/\\r/\\t.
 
@@ -255,11 +292,11 @@ def _parse_action_input(raw: str) -> dict:
     # Fallback: снять ОДИН слой экранирования (\\" -> ") и попробовать снова
     if '\\"' in raw or "\\'" in raw:
         try:
-            unescaped = raw.encode('utf-8').decode('unicode_escape')
+            unescaped = _unescape_one_level(raw)
             parsed = json.loads(unescaped)
             if isinstance(parsed, dict):
                 return _clean_keys(parsed)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except json.JSONDecodeError:
             pass
 
     # Заменяем одинарные кавычки на двойные (грубо, для простых случаев)
@@ -438,7 +475,10 @@ def parse_react(text: str) -> ReActStep:
                 _code = None
                 if raw_in.lstrip().startswith("{"):
                     try:
-                        _parsed = json.loads(raw_in)
+                        # B9: модель пишет код с НАСТОЯЩИМИ переводами строк
+                        # внутри JSON-строки — json.loads на таком падает.
+                        # Чиним управляющие символы, как в общей ветке.
+                        _parsed = json.loads(_fix_control_chars_in_strings(raw_in))
                         if isinstance(_parsed, dict) and isinstance(_parsed.get("code"), str):
                             _code = _parsed["code"]
                     except Exception:

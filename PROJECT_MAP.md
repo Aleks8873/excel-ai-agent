@@ -1,6 +1,6 @@
 # 📋 Карта проекта: AI-агент с роутером
 
-**Обновлено:** 2026-11-04
+**Обновлено:** 2026-12-13
 **Машина:** Ноут (D:\Агент) — основной, Стационар (C:\Агент) — синхронизирован (bundle)
 **Среда:** PowerShell 7.6.9 (`pwsh`), кириллица UTF-8. 5.1 — запасной.
 **Git:** HEAD = `686dba5` (эталон отката до сессии 2026-11-04: `db8417b`)
@@ -85,6 +85,11 @@
 - `filesystem.py` — `read_file`, `list_dir`, `search_code`, `get_git_log`, `write_file`.
 - `data.py` — `read_excel` (.xlsx/.xlsm/.xls), `write_excel` (.xlsx only), `read_csv`, `run_python`.
 - `dumont_report.py` — `create_report` — многолистовой отчёт (Data + Pivot + Charts) через Dumont CLI.
+- `verify_report.py` — `verify_report` — проверка готового отчёта по паспорту задачи (см. `agent/verify.py`).
+
+**Проверка (`agent/verify.py`):**
+- Пересчёт формул без Excel (`SUM`, `COUNTIF(S)`, `SUMIF(S)`, ссылки), проверка «Итого», ошибок в ячейках, сверка контрольных чисел с `expected.json`.
+- Паспорт задачи — JSON (`output`, `expected`, `metrics`); передаётся через `--contract <путь>` или `AGENT_CONTRACT`, либо `contract.json` в корне.
 
 **ReAct (`agent/react/`):**
 - `parser.py` — `parse_react()`, понимает **текст** (Thought/Action/Action Input) **и JSON**.
@@ -94,7 +99,7 @@
 
 **CLI (`main.py`):**
 - `/cost` — расходы.
-- `/agent [--apply] [--cloud[-good|-deepseek|-opus|-big|-nemotron-super|-nemotron-ultra]] <задача>` — ReAct.
+- `/agent [--apply] [--contract <паспорт>] [--cloud[-good|-deepseek|-opus|-big|-nemotron-super|-nemotron-ultra]] <задача>` — ReAct.
 - `/exit`.
 
 **Веб-интерфейс (`web/server.py`):**

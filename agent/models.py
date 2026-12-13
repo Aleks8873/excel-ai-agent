@@ -25,6 +25,7 @@ class ModelRegistry:
         with self.path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f) or {}
         self.models: dict[str, dict] = data.get("models") or {}
+        self.default_cloud_key: str | None = data.get("default_cloud")
         self._validate()
 
     def _validate(self) -> None:
@@ -39,6 +40,17 @@ class ModelRegistry:
                 raise ValueError(
                     f"Модель '{key}': fallback '{fb}' не найден в реестре. "
                     f"Доступные: {list(self.models.keys())}"
+                )
+        dc = self.default_cloud_key
+        if dc is not None:
+            if dc not in self.models:
+                raise ValueError(
+                    f"default_cloud '{dc}' не найден в реестре. "
+                    f"Доступные: {list(self.models.keys())}"
+                )
+            if self.models[dc].get("provider") != "openrouter":
+                raise ValueError(
+                    f"default_cloud '{dc}' должен быть provider: openrouter"
                 )
 
     # ---------- Доступ ----------
@@ -65,6 +77,10 @@ class ModelRegistry:
     def fallback_for(self, key: str) -> str | None:
         """Возвращает ключ fallback-модели (или None)."""
         return self.get(key).get("fallback")
+
+    def default_cloud(self) -> str | None:
+        """Ключ облачной модели по умолчанию (default_cloud из реестра)."""
+        return self.default_cloud_key
 
     def active_models(self) -> dict[str, dict]:
         """Возвращает только модели со status='active'."""

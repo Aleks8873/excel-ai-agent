@@ -1,6 +1,9 @@
 """Инструменты для работы с данными: Excel, CSV, Python-скрипты."""
 
+import os
+import shutil
 import subprocess
+import uuid
 import sys
 import tempfile
 from pathlib import Path
@@ -494,6 +497,20 @@ class WriteExcelTool(BaseTool):
             if data:
                 data_by_sheet[sheet] = list(data)
 
+        # Плоские formulas (ячейка -> формула) относятся к листу `sheet`.
+        # Если данные пришли словарём из ОДНОГО листа, а sheet остался
+        # дефолтным "Sheet1" — формулы ушли бы в несуществующий лист:
+        # файл записан, а формул в нём нет (модель получает ошибку и
+        # переделывает шаг). Привязываем формулы к реальному листу.
+        if (
+            isinstance(data, dict)
+            and len(data_by_sheet) == 1
+            and formulas
+            and not any(isinstance(v, dict) for v in formulas.values())
+            and sheet not in data_by_sheet
+        ):
+            sheet = next(iter(data_by_sheet))
+
         # Правило 25: критерии SUMIFS/COUNTIFS/AVERAGEIFS — ссылки на ячейки, не литералы.
         # Если модель пишет SUMIFS(..., "Иванов", ...) — отчёт "залипает" на одном значении.
         # Возвращаем ok=False, чтобы модель переделала на ссылки (A2, B$1).
@@ -633,6 +650,13 @@ class WriteExcelTool(BaseTool):
                 if append and target.exists() and sh in wb.sheetnames:
                     # Дописываем в существующий лист, НЕ удаляя его.
                     ws = wb[sh]
+                elif first and replace_sheet and not target.exists():
+                    # replace_sheet на НОВОМ файле: заменять нечего — пишем
+                    # в дефолтный лист книги, иначе рядом с данными остаётся
+                    # пустой "Sheet" (лист-сирота, на который ссылаются формулы).
+                    ws = wb.active
+                    ws.title = sh
+                    first = False
                 elif first and not (append and target.exists()) and not replace_sheet:
                     ws = wb.active
                     ws.title = sh
@@ -877,7 +901,9 @@ class WriteExcelTool(BaseTool):
         for fn in cls._XLFN_FUNCS:
             pattern = r"(?<![_\w.])" + fn + r"(?=\s*\()"
             repl = "_xlfn." + fn
-            formula = re.sub(pattern, repl, formula)
+            # IGNORECASE: модель пишет xlookup()/filter() строчными —
+            # без флага такие формулы оставались не нормализованными.
+            formula = re.sub(pattern, repl, formula, flags=re.IGNORECASE)
             formula = formula.replace("_xlfn._xlfn.", "_xlfn.")
         return formula
 
@@ -1053,19 +1079,20 @@ class WriteExcelTool(BaseTool):
         for fn in cls._XLWS_FUNCS:
             pattern = r"(?<![_\w.])" + fn + r"(?=\s*\()"
             repl = "_xlfn._xlws." + fn
-            formula = re.sub(pattern, repl, formula)
+            formula = re.sub(pattern, repl, formula, flags=re.IGNORECASE)
             formula = formula.replace("_xlfn._xlws._xlfn._xlws.", "_xlfn._xlws.")
         return formula
 
     @classmethod
     def _is_dynamic_array(cls, formula: str) -> bool:
+        up = formula.upper()
         for fn in cls._XLWS_FUNCS:
-            if re.search(r"(?<![_\w.])" + fn + r"(?=\s*\()", formula):
+            if re.search(r"(?<![_\w.])" + fn + r"(?=\s*\()", formula, re.IGNORECASE):
                 return True
-            if ("_xlfn._xlws." + fn) in formula:
+            if ("_xlfn._xlws." + fn) in up:
                 return True
             # 38: уже нормализованный _xlfn.FILTER (без _xlws.) — тоже динамика.
-            if ("_xlfn." + fn) in formula:
+            if ("_xlfn." + fn) in up:
                 return True
         return False
 
@@ -1103,6 +1130,17 @@ class WriteExcelTool(BaseTool):
                         f"пересчитывает (ячейка {cell_ref}). Перепиши без {fn_name}: "
                         f"MAXIFS/MINIFS/SUMIFS (поддерживаются), INDEX/MATCH/IF "
                         f"(с ArrayFormula), или SUMPRODUCT."
+                    )
+                # Массивные формулы (CHOOSE({...}), A:A&B:B, SUMPRODUCT с делением)
+                # проверяются и здесь: formula_template разворачивается уже после
+                # общей валидации и раньше проходил мимо неё.
+                is_heavy, hdetail = _formula_is_array_heavy(formula)
+                if is_heavy:
+                    wb.close()
+                    return (
+                        f"формула для {cell_ref} массивная: {hdetail}. "
+                        f"Excel удалит её при открытии. Сделай колонку-ключ в "
+                        f"run_python и используй SUMIFS/VLOOKUP по ней."
                     )
                 has_if_arr, agg = self._formula_has_if_array(formula)
                 if has_if_arr:
@@ -1216,6 +1254,10 @@ class WriteExcelTool(BaseTool):
                 if not isinstance(formula, str) or not formula.startswith("="):
                     wb.close()
                     return f"формула для {cell_ref} должна быть строкой, начинающейся с '='"
+                is_heavy, hdetail = _formula_is_array_heavy(formula)
+                if is_heavy:
+                    wb.close()
+                    return f"формула для {cell_ref} массивная: {hdetail}"
                 if self._is_dynamic_array(formula):
                     _norm = self._normalize_xlws(formula)
                     ws[cell_ref] = ArrayFormula(cell_ref, _norm)
@@ -1494,15 +1536,59 @@ class RunPythonTool(BaseTool):
         venv_scripts = Path(sys.executable).parent
         env["PATH"] = str(venv_scripts) + os.pathsep + env.get("PATH", "")
 
-        # run_python: снимок output/*.xlsx до выполнения
-        _xlsx_before = {}
+        # run_python: снимок output/*.xlsx ДО выполнения.
+        # Новые книги — удаляем (обход валидатора), ИЗМЕНЁННЫЕ — откатываем
+        # из снимка: раньше модель портила готовый отчёт/макрос, а сообщение
+        # врало «НЕ изменены». Для .xlsm это ещё и потеря VBA-проекта.
         _xl_globs = ("*.xlsx", "*.xlsm", "*.xlsb")
+        # Снимок кладём внутрь output/ (а не в системный TEMP): каталог от
+        # tempfile.mkdtemp() создаётся с правами 0700 и в restricted-окружениях
+        # может оказаться недоступен для записи. Имя уникальное, удаляется
+        # в finally.
+        _backup_dir = self.output_dir / (
+            f"._rp_backup_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+        )
         try:
-            for _g in _xl_globs:
-                for _p in self.output_dir.glob(_g):
-                    _xlsx_before[_p.name] = _p.stat().st_mtime
+            _backup_dir.mkdir(parents=True, exist_ok=False)
         except OSError:
-            pass
+            _backup_dir = None
+        _xlsx_before: dict[str, tuple[float, Path]] = {}
+        if _backup_dir is not None:
+            try:
+                for _g in _xl_globs:
+                    for _p in self.output_dir.glob(_g):
+                        try:
+                            _bak = _backup_dir / _p.name
+                            shutil.copy2(_p, _bak)
+                            _xlsx_before[_p.name] = (_p.stat().st_mtime, _bak)
+                        except OSError:
+                            continue
+            except OSError:
+                pass
+
+        def _restore_books() -> tuple[list[str], list[str]]:
+            """Удаляет новые книги и откатывает изменённые из снимка."""
+            removed: list[str] = []
+            restored: list[str] = []
+            if _backup_dir is None:
+                return removed, restored
+            try:
+                for _g in _xl_globs:
+                    for _p in self.output_dir.glob(_g):
+                        _prev = _xlsx_before.get(_p.name)
+                        if _prev is None:
+                            # Файл создан этим запуском — обход валидатора.
+                            _p.unlink()
+                            removed.append(_p.name)
+                        elif _p.stat().st_mtime > _prev[0]:
+                            # Файл был раньше, модель его перезаписала.
+                            # Возвращаем снимок: готовый отчёт не теряем
+                            # и не оставляем полу-испорченный .xlsm.
+                            shutil.copy2(_prev[1], _p)
+                            restored.append(_p.name)
+            except OSError:
+                pass
+            return removed, restored
 
         try:
             proc = subprocess.run(
@@ -1516,36 +1602,19 @@ class RunPythonTool(BaseTool):
                 env=env,
             )
 
-            # run_python: удалить .xlsx, созданные/перезаписанные этим запуском
-            _removed_xlsx = []   # новые .xlsx (обход валидатора) — удаляем
-            _modified_xlsx = []  # существовавшие .xlsx, тронутые run_python — НЕ удаляем
-            try:
-                for _g in _xl_globs:
-                    for _p in self.output_dir.glob(_g):
-                        _prev = _xlsx_before.get(_p.name)
-                        _cur = _p.stat().st_mtime
-                        if _prev is None:
-                            # Файл создан этим запуском — обход валидатора.
-                            _p.unlink()
-                            _removed_xlsx.append(_p.name)
-                        elif _cur > _prev:
-                            # Файл был раньше, модель его перезаписала.
-                            # Не удаляем: готовый отчёт нельзя терять.
-                            _modified_xlsx.append(_p.name)
-            except OSError:
-                pass
-            if _removed_xlsx or _modified_xlsx:
+            _removed_xlsx, _restored_xlsx = _restore_books()
+            if _removed_xlsx or _restored_xlsx:
                 parts = []
                 if _removed_xlsx:
                     parts.append(
                         "новые .xlsx/.xlsm/.xlsb удалены (обход валидатора): "
                         + ", ".join(sorted(_removed_xlsx))
                     )
-                if _modified_xlsx:
+                if _restored_xlsx:
                     parts.append(
-                        "существующие .xlsx/.xlsm/.xlsb НЕ изменены через run_python "
-                        "(файл сохранён): "
-                        + ", ".join(sorted(_modified_xlsx))
+                        "изменённые .xlsx/.xlsm/.xlsb откатаны из снимка "
+                        "(изменения run_python отменены): "
+                        + ", ".join(sorted(_restored_xlsx))
                     )
                 return ToolResult(
                     ok=False,
@@ -1573,6 +1642,8 @@ class RunPythonTool(BaseTool):
             return ToolResult(ok=True, content=content)
 
         except subprocess.TimeoutExpired:
+            # Модель могла успеть записать полу-готовую книгу до таймаута.
+            _restore_books()
             return ToolResult(
                 ok=False, content="", error=f"Таймаут {self.timeout} сек"
             )
@@ -1585,3 +1656,5 @@ class RunPythonTool(BaseTool):
                 script_path.unlink()
             except Exception:
                 pass
+            if _backup_dir is not None:
+                shutil.rmtree(_backup_dir, ignore_errors=True)

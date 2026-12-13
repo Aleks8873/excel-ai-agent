@@ -127,6 +127,15 @@ class ReActResult:
     provider: str = ""
     model: str = ""
     elapsed_total: float = 0.0
+    # Результат проверки отчёта (verify.py), если она запускалась.
+    verification: str = ""
+    verification_ok: bool | None = None
+    # Служебное: сколько уже записано в expenses (пишем только дельту).
+    _logged_cost: float = 0.0
+    _logged_prompt_tokens: int = 0
+    _logged_completion_tokens: int = 0
+    # Точка продолжения после ask_user (need_info).
+    _paused: dict | None = None
 
 
 class ReActLoop:
@@ -143,12 +152,14 @@ class ReActLoop:
         fallback_provider: BaseProvider | None = None,
         vault=None,
         max_ask: int = 3,
+        contract=None,
     ):
         self.provider = provider
         self._original_provider = provider
         self.fallback_provider = fallback_provider
         self._fallback_used = False
         self.vault = vault
+        self.contract = contract
         self.tools = tools
         self.max_steps = max_steps
         self._pending_question = ""
@@ -157,6 +168,7 @@ class ReActLoop:
         self._verify_no_write = 0
         self._verify_missing = 0
         self._no_write_warned = False
+        self._verify_attempts = 0
         self._history: list[Message] = []
         self.verbose = verbose
         self.extra_context = extra_context
@@ -178,10 +190,19 @@ class ReActLoop:
         return base
     
     def _log_expense(self, result: "ReActResult") -> None:
-        """P2.4: пишет расход в vault/memory/expenses/YYYY-MM-DD.md."""
+        """P2.4: пишет расход в vault/memory/expenses/YYYY-MM-DD.md.
+
+        Пишем ДЕЛЬТУ с прошлого вызова: прогон логируется и на need_info,
+        и в конце, а раньше total писался дважды — расходы завышались.
+        """
         if not self.vault:
             return
-        if not (result.total_prompt_tokens or result.total_completion_tokens):
+        d_prompt = result.total_prompt_tokens - result._logged_prompt_tokens
+        d_completion = (
+            result.total_completion_tokens - result._logged_completion_tokens
+        )
+        d_cost = result.total_cost_usd - result._logged_cost
+        if d_prompt <= 0 and d_completion <= 0 and d_cost <= 0:
             return
         try:
             from datetime import date
@@ -196,14 +217,17 @@ class ReActLoop:
             )
             line = (
                 f"- {model} | "
-                f"{result.total_prompt_tokens}↑ "
-                f"{result.total_completion_tokens}↓ | "
-                f"${result.total_cost_usd:.6f}\n"
+                f"{d_prompt}↑ "
+                f"{d_completion}↓ | "
+                f"${d_cost:.6f}\n"
             )
             if not path.exists():
                 path.write_text(f"# Расходы за {today}\n\n", encoding="utf-8")
             with path.open("a", encoding="utf-8") as f:
                 f.write(line)
+            result._logged_prompt_tokens = result.total_prompt_tokens
+            result._logged_completion_tokens = result.total_completion_tokens
+            result._logged_cost = result.total_cost_usd
             self._emit("expense", {
                 "model": model,
                 "prompt_tokens": result.total_prompt_tokens,
@@ -307,7 +331,21 @@ class ReActLoop:
             "provider": result.provider,
             "model": result.model,
             "final_answer": result.final_answer,
+            "verification_ok": result.verification_ok,
         }
+
+    def _verify_output(self):
+        """Проверить отчёт по паспорту задачи. None — если паспорта нет."""
+        if not self.contract:
+            return None
+        from agent.verify import VerifyReport, verify_workbook
+
+        try:
+            return verify_workbook(contract=self.contract)
+        except Exception as e:
+            report = VerifyReport()
+            report.add("fail", f"проверка не запустилась: {type(e).__name__}: {e}")
+            return report
 
     def _emit(self, event_type: str, data: dict):
         """Уведомляет колбэк о событии (для SSE/WebSocket)."""
@@ -377,6 +415,39 @@ class ReActLoop:
             obs = (obs[:_LIMIT]
                    + f"\n... [обрезано {_cut} символов; полный вывод — в логе/трейсе]")
         return obs
+
+    def _need_info_stop(
+        self,
+        task: str,
+        result: ReActResult,
+        messages: list[Message],
+        i: int,
+        t_start: float,
+        last_actions: list[str],
+    ) -> ReActResult:
+        """Остановить прогон на ask_user и сохранить точку продолжения.
+
+        Одна точка для обычного шага и для шага «Action + Final Answer»:
+        раньше ветки дублировали друг друга, и в mixed-ветке observation=None
+        падал на observation[:500].
+        """
+        result.stopped_reason = "need_info"
+        result.pending_question = self._pending_question or ""
+        result.final_answer = result.pending_question
+        result._paused = {
+            "messages": messages,
+            "next_i": i + 1,
+            "t_start": t_start,
+            "last_actions": list(last_actions),
+        }
+        result.elapsed_total = time.time() - t_start
+        self._log(f"[NEED_INFO] {result.pending_question}")
+        self._log_expense(result)
+        self._save_session(result, task, messages)
+        self._emit("need_info", {"question": result.pending_question})
+        self._emit("run_end", self._run_end_data(result))
+        return result
+
     def _collect_expected_files(self, steps: list[ReActStep], task: str = "") -> list[str]:
         """Собирает пути файлов, которые агент ОБЕЩАЛ создать."""
         paths = []
@@ -497,6 +568,7 @@ class ReActLoop:
         self._verify_no_write = 0
         self._verify_missing = 0
         self._no_write_warned = False
+        self._verify_attempts = 0
         self.provider = self._original_provider
         t_start = time.time()
 
@@ -600,6 +672,29 @@ class ReActLoop:
                     sys.stdout.write("\n")
                     sys.stdout.flush()
             except Exception as e:
+                # Ошибка провайдера (401/429/таймаут/обрыв) — это не повод
+                # сразу хоронить прогон: один раз пробуем запасную модель.
+                if (
+                    self.fallback_provider is not None
+                    and not self._fallback_used
+                    and self.fallback_provider is not self.provider
+                ):
+                    self._log(
+                        f"[FALLBACK] {self.provider.name} упал "
+                        f"({type(e).__name__}: {e}), переключаюсь на "
+                        f"{self.fallback_provider.name}"
+                    )
+                    self.provider = self.fallback_provider
+                    self._fallback_used = True
+                    messages.append(Message(
+                        role="user",
+                        content=(
+                            f"Провайдер вернул ошибку ({type(e).__name__}). "
+                            "Ты — запасная модель. Продолжи задачу: Thought + "
+                            "Action + Action Input, или дай Final Answer."
+                        ),
+                    ))
+                    continue
                 result.stopped_reason = "error"
                 result.final_answer = f"Ошибка провайдера: {type(e).__name__}: {e}"
                 self._log(f"[ERROR] {result.final_answer}")
@@ -646,7 +741,15 @@ class ReActLoop:
                         self.provider = self.fallback_provider
                         self._fallback_used = True
                         # Сбрасываем историю пустых шагов, чтобы счётчик не сработал снова
-                        result.steps = result.steps[:-3] if len(result.steps) >= 3 else []
+                        # (убираем только реально пустые хвостовые шаги, а не
+                        # слепо последние три — иначе терялись рабочие шаги).
+                        while (
+                            result.steps
+                            and not result.steps[-1].thought
+                            and not result.steps[-1].action
+                            and not result.steps[-1].is_final
+                        ):
+                            result.steps.pop()
                         messages.append(Message(
                             role="user",
                             content=(
@@ -699,6 +802,12 @@ class ReActLoop:
                 observation = self._call_tool(step)
                 step.elapsed = time.time() - _t_tool
                 step.observation = observation or ""
+                if observation is None:
+                    # ask_user: вопрос важнее Final Answer — останавливаемся
+                    # и ждём ответа пользователя, а не падаем на observation[:500].
+                    return self._need_info_stop(
+                        task, result, messages, i, t_start, last_actions
+                    )
                 self._log(f"[OBSERVATION] {observation[:500]}")
                 self._emit("observation", {
                     "tool": step.action,
@@ -732,7 +841,12 @@ class ReActLoop:
                                     if s.is_action and s.action in write_actions]
                     _any_ok = any(self._write_action_ok(s) for s in _write_steps)
                     _new_files_b7 = self._new_files_in_output(t_start)
-                    if (not _any_ok) and _new_files_b7 and self._verify_no_write < 2:
+                    if (
+                        (not _any_ok)
+                        and _new_files_b7
+                        and self._verify_no_write < 2
+                        and not self.contract
+                    ):
                         self._verify_no_write += 1
                         self._no_write_warned = True
                         _acts = ", ".join(sorted({s.action for s in _write_steps}))
@@ -758,6 +872,7 @@ class ReActLoop:
                         not new_files
                         and i < self.max_steps
                         and self._verify_no_write < 2
+                        and not self.contract
                     ):
                         self._verify_no_write += 1
                         self._no_write_warned = True
@@ -818,7 +933,7 @@ class ReActLoop:
                     # «Нет пишущего Action + нет файлов»: если мы уже
                     # предупреждали (лимит исчерпан) и файлов в output/
                     # так и нет — честно помечаем финал.
-                    if self._no_write_warned:
+                    if self._no_write_warned and not self.contract:
                         new_files = self._new_files_in_output(t_start)
                         if not new_files:
                             # Не принимаем ложь: финал без «файл создан».
@@ -838,6 +953,40 @@ class ReActLoop:
                             self._save_session(result, task, messages)
                             self._emit("run_end", self._run_end_data(result))
                             return result
+
+                # Паспорт задачи: без пройденной проверки финал не принимаем.
+                _vreport = self._verify_output()
+                if _vreport is not None:
+                    result.verification = _vreport.to_text()
+                    result.verification_ok = _vreport.ok
+                    if not _vreport.ok:
+                        if self._verify_attempts < 2 and i < self.max_steps:
+                            self._verify_attempts += 1
+                            self._log("[VERIFY] проверка отчёта не пройдена — прошу исправить")
+                            messages.append(Message(role="assistant", content=raw))
+                            messages.append(Message(
+                                role="user",
+                                content=(
+                                    "Проверка отчёта НЕ ПРОЙДЕНА:\n\n"
+                                    + result.verification
+                                    + "\n\nИсправь отчёт (данные/формулы) и снова дай "
+                                    "Final Answer. Пока проверка не пройдена, нельзя "
+                                    "утверждать, что числа совпали."
+                                ),
+                            ))
+                            continue
+                        result.stopped_reason = "verify_failed"
+                        result.final_answer = (
+                            "⚠️ Отчёт создан, но проверка НЕ ПРОЙДЕНА:\n\n"
+                            + result.verification
+                        )
+                        self._log(f"[VERIFY_FAILED] {result.final_answer[:500]}")
+                        self._emit("final", {"answer": result.final_answer})
+                        result.elapsed_total = time.time() - t_start
+                        self._log_expense(result)
+                        self._save_session(result, task, messages)
+                        self._emit("run_end", self._run_end_data(result))
+                        return result
 
                 result.stopped_reason = "final_answer"
                 self._log(f"[FINAL] {result.final_answer[:500]}")
@@ -890,22 +1039,9 @@ class ReActLoop:
                 step.observation = observation or ""
                 if observation is None:
                     # ask_user: остановиться и вернуть вопрос.
-                    result.stopped_reason = "need_info"
-                    result.pending_question = self._pending_question or ""
-                    result.final_answer = result.pending_question
-                    result._paused = {
-                        "messages": messages,
-                        "next_i": i + 1,
-                        "t_start": t_start,
-                        "last_actions": list(last_actions),
-                    }
-                    result.elapsed_total = time.time() - t_start
-                    self._log(f"[NEED_INFO] {result.pending_question}")
-                    self._log_expense(result)
-                    self._save_session(result, task, messages)
-                    self._emit("need_info", {"question": result.pending_question})
-                    self._emit("run_end", self._run_end_data(result))
-                    return result
+                    return self._need_info_stop(
+                        task, result, messages, i, t_start, last_actions
+                    )
                 self._log(f"[OBSERVATION] {observation[:500]}")
 
                 self._emit("observation", {

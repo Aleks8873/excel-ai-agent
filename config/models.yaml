@@ -3,6 +3,10 @@
 # fallback: ключ другой модели (если эта недоступна)
 # deprecation_date: YYYY-MM-DD (если известно)
 
+# Модель по умолчанию для чата и /agent (ключ из models ниже).
+# Меняется здесь, а не хардкодом в main.py.
+default_cloud: ultra
+
 models:
   # ---------- Локальные ----------
   local_3b:
@@ -20,17 +24,18 @@ models:
   super:
     id: nvidia/nemotron-3-super-120b-a12b:free
     provider: openrouter
-    status: active
+    status: risk
     flag: --cloud-nemotron-super
     fallback: null
     deprecation_date: null
+    note: "404 по состоянию на 2026-11-04; используется как fallback — проверять перед боем"
   ultra:
     id: nvidia/nemotron-3-ultra-550b-a55b:free
     provider: openrouter
-    status: risk
+    status: active
     flag: --cloud-nemotron-ultra
     fallback: super
-    note: "reasoning + streaming = пустой content"
+    note: "основная для тестов и боевых прогонов: медленная (reasoning), но рабочая"
   north:
     id: cohere/north-mini-code:free
     provider: openrouter

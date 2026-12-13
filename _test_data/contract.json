@@ -1,0 +1,15 @@
+{
+  "output": "output/supply_report.xlsx",
+  "expected": "_test_data/expected.json",
+  "metrics": {
+    "n_sku": {"sheet": "Data_ProductCards", "count_rows": true},
+    "n_active": {
+      "sheet": "Data_ActiveMatrix",
+      "count_rows_where": {"column": "Активна", "equals": "да"}
+    },
+    "r1_count": {"cell": "Сводная_Группы!E2"},
+    "r2_total_qty": {"cell": "Сводная_Группы!E4"},
+    "r3_in_transit_not_in_matrix_count": {"cell": "Сводная_Группы!E5"},
+    "r4_active_in_transit_count": {"cell": "Сводная_Группы!E6"}
+  }
+}

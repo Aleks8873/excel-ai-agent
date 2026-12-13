@@ -36,13 +36,24 @@ class OpenRouterProvider(BaseProvider):
     def is_available(self) -> bool:
         if not self.api_key:
             return False
+        headers = {"Authorization": f"Bearer {self.api_key}"}
         try:
             with httpx.Client(timeout=15, trust_env=False) as client:
-                r = client.get(
-                    f"{self.base_url}/models",
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                )
-                return r.status_code == 200
+                # /key требует авторизацию. Раньше проверялся публичный
+                # /models — он отдаёт 200 даже с битым ключом, поэтому
+                # агент бодро писал «cloud OK», а первый же chat падал 401.
+                r = client.get(f"{self.base_url}/key", headers=headers)
+                if r.status_code == 200:
+                    return True
+                if r.status_code in (401, 403):
+                    print(
+                        f"[openrouter] ключ отклонён (HTTP {r.status_code}): "
+                        f"{(r.text or '')[:120].strip()}"
+                    )
+                    return False
+                # Эндпоинт мог измениться — падаем на старую проверку.
+                r2 = client.get(f"{self.base_url}/models", headers=headers)
+                return r2.status_code == 200
         except Exception as e:
             print(f"[openrouter] is_available упал: {type(e).__name__}: {e}")
             return False

@@ -1,7 +1,9 @@
-﻿# ╨б╨╡╨║╤А╨╡╤В╤Л
+# ╨б╨╡╨║╤А╨╡╤В╤Л
 .env
+.env.*
 *.env
 !.env.example
+*.bak
 
 # ╨Т╨╕╤А╤В╤Г╨░╨╗╤М╨╜╨╛╨╡ ╨╛╨║╤А╤Г╨╢╨╡╨╜╨╕╨╡
 .venv/
@@ -17,6 +19,7 @@ __pycache__/
 build/
 dist/
 *.egg-info/
+tests/_tmp/
 
 # IDE
 .vscode/

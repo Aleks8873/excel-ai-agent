@@ -41,9 +41,12 @@ def main():
             continue
         providers[key] = OpenRouterProvider(model=m["id"])
 
-    # Дефолтное облако — для роутера (обычный чат)
+    # Дефолтное облако — для роутера (обычный чат). Ключ берём из реестра
+    # (default_cloud), иначе дефолтом оказывается модель со статусом risk.
+    default_key = registry.default_cloud()
     cloud = (
-        providers.get("ultra")
+        (providers.get(default_key) if default_key else None)
+        or providers.get("ultra")
         or providers.get("good")
         or next(iter(providers.values()))
     )
@@ -129,6 +132,7 @@ def main():
             # слово, не начинающееся с "--".
             allow_write = False
             cloud_key: str | None = None  # ключ модели в реестре (или None = локально)
+            contract_path: str | None = None  # паспорт задачи (что и где проверять)
             bad_flag: str | None = None
 
             while raw and raw.startswith("--"):
@@ -138,6 +142,15 @@ def main():
                 if flag == "--apply":
                     allow_write = True
                     raw = rest
+                    continue
+
+                if flag == "--contract":
+                    if not rest:
+                        console.print("[red]--contract требует путь к паспорту задачи[/]")
+                        bad_flag = flag
+                        break
+                    contract_path, _, tail = rest.partition(" ")
+                    raw = tail.strip()
                     continue
 
                 if flag.startswith("--cloud"):
@@ -183,6 +196,7 @@ def main():
                 lines = [
                     "[red]Использование: /agent [--apply] [--cloud-<ключ>] <задача>\n",
                     "  --apply  — разрешить запись в output/\n",
+                    "  --contract <путь> — паспорт задачи: что и где проверять после записи\n",
                     "  Доступные --cloud-флаги (из config/models.yaml):\n",
                 ]
                 for key, m in registry.models.items():
@@ -215,6 +229,15 @@ def main():
             from agent.tools import get_default_tools as _get_tools
             current_tools = _get_tools(allow_write=allow_write)
 
+            # Паспорт задачи: флаг --contract, переменная AGENT_CONTRACT
+            # или contract.json в корне проекта.
+            if contract_path is None:
+                contract_path = os.getenv("AGENT_CONTRACT") or (
+                    "contract.json" if Path("contract.json").exists() else None
+                )
+            if contract_path:
+                console.print(f"[dim]Паспорт задачи: {contract_path}[/]")
+
             # Выбираем провайдера из реестра
             if cloud_key is not None:
                 if cloud_key not in providers:
@@ -226,8 +249,15 @@ def main():
                 react_provider = providers[cloud_key]
                 provider_label = f"облако ({registry.model_id(cloud_key)})"
             else:
-                react_provider = providers.get("ultra") or local
-                provider_label = "облако (ultra)" if "ultra" in providers else "локально"
+                react_provider = (
+                    providers.get(default_key) if default_key else None
+                ) or providers.get("ultra") or local
+                if default_key and default_key in providers:
+                    provider_label = f"облако ({registry.model_id(default_key)})"
+                elif react_provider is local:
+                    provider_label = "локально"
+                else:
+                    provider_label = f"облако ({getattr(react_provider, 'model', '?')})"
 
             # P2.2: проверка дневного лимита ДО запуска ReAct
             if router.spent_today_usd >= router.daily_limit_usd:
@@ -261,6 +291,7 @@ def main():
                 extra_context=extra_context,
                 fallback_provider=react_fallback,
                 vault=vault,
+                contract=contract_path,
             )
 
             if allow_write:
@@ -268,6 +299,7 @@ def main():
             console.print(f"[dim]Провайдер ReAct: {provider_label}[/]")
 
             console.print(f"\n[bold cyan]ReAct-агент запущен:[/] {task}\n")
+            react_result = None
             try:
                 react_result = react.run(task)
                 # ask_user: если модель спросила — читаем ответ из терминала.
@@ -306,6 +338,11 @@ def main():
                 )
             except Exception as e:
                 console.print(f"[red]Ошибка ReAct: {type(e).__name__}: {e}[/]\n")
+            finally:
+                # Дневной лимит должен видеть расходы ReAct: loop пишет их
+                # в expenses сам, но счётчик роутера иначе остаётся нулевым.
+                if react_result is not None:
+                    router.add_spend(react_result.total_cost_usd)
             continue    
         # Выбираем активные навыки по триггерам
         selected = vault.select_skills(user_input, skills_all)

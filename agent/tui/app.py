@@ -15,8 +15,20 @@ from textual.widgets import Button, Footer, Header, Input, ListItem, ListView, S
 from agent.react.loop import ReActLoop
 
 
-RE_OUTPUT = re.compile(r"output[\\/][\w\-.]+\.(?:xlsx|xlsm|csv|md|txt|png)", re.IGNORECASE)
-RE_MARKUP = re.compile(r"\[/?[^\]]+\]")
+# Кириллица в \w уже входит (Python 3, Unicode), а вот ПРОБЕЛ в имени файла
+# («output/сводная 2026.xlsx») раньше не ловился — добавили пробел в класс.
+RE_OUTPUT = re.compile(
+    r"output[\\/][\w\-. ]+\.(?:xlsx|xlsm|xlsb|xls|csv|md|txt|png|json)",
+    re.IGNORECASE,
+)
+# Только известные Rich-теги. Раньше шаблон \[/?[^\]]+\] резал ЛЮБЫЕ скобки:
+# "Значения [1, 2] и [Sheet1]" -> "Значения  и ", т.е. портил данные в чате.
+RE_MARKUP = re.compile(
+    r"\[/\]"
+    r"|\[/?(?:bold|dim|italic|underline|reverse|strike|red|green|yellow|blue"
+    r"|magenta|cyan|white|black)(?:\s+[a-z]+)*\s*\]",
+    re.IGNORECASE,
+)
 
 
 class StatusBar(Static):
