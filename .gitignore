@@ -39,8 +39,8 @@ snapshot/
 Thumbs.db
 
 # Vault тАФ ╨┤╨░╨╜╨╜╤Л╨╡ ╨┐╨╛╨╗╤М╨╖╨╛╨▓╨░╤В╨╡╨╗╤П, ╨╜╨╡ ╨║╨╛╨╝╨╝╨╕╤В╨╕╨╝
-vault/memory/
-vault/.obsidian/
+# Vault — отдельный git-репозиторий Obsidian
+vault/
 # Output (╤В╨╡╤Б╤В╨╛╨▓╤Л╨╡ ╤Д╨░╨╣╨╗╤Л)
 output/
 
