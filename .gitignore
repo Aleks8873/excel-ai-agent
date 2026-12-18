@@ -70,6 +70,7 @@ _test_*.py
 
 # ╨Ъ╨░╤А╤В╤Л
 PROJECT_MAP_OLD.md
+PROJECT_MAP.md
 
 # ╨а╨╡╨╖╤Г╨╗╤М╤В╨░╤В╤Л eval (╨░╤А╤В╨╡╤Д╨░╨║╤В╤Л ╨┐╤А╨╛╨│╨╛╨╜╨╛╨▓)
 tests/evals/results/
